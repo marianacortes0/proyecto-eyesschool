@@ -79,7 +79,7 @@ describe('register (WEB-05 · validación antes de llamar a la API)', () => {
     ['lastName', { lastName: '<script>' }, /letras/],
     ['secondName', { secondName: 'L@ura' }, /letras/],
     ['docNumber', { docNumber: '12.345.678' }, /dígitos/],
-    ['docNumber', { docType: 'PP', docNumber: 'AB-123' }, /letras o números/],
+    ['docNumber', { docType: 'PAS', docNumber: 'AB-123' }, /letras o números/],
     ['telefono', { telefono: '300-abc' }, /teléfono/],
     ['direccion', { direccion: 'Calle 1 <b>' }, /dirección/],
     ['email', { email: 'luz@colegio' }, /correo válido/],
@@ -107,9 +107,9 @@ describe('register (WEB-05 · validación antes de llamar a la API)', () => {
   })
 
   it('pasaporte en minúsculas se envía en mayúsculas', async () => {
-    await registrar({ ...COMUNES, docType: 'PP', docNumber: 'ab12345', roleId: '2', courseId: '5' })
+    await registrar({ ...COMUNES, docType: 'PAS', docNumber: 'ab12345', roleId: '2', courseId: '5' })
 
-    expect(cuerpoEnviado()).toMatchObject({ tipo_documento: 'PP', numero_documento: 'AB12345' })
+    expect(cuerpoEnviado()).toMatchObject({ tipo_documento: 'PAS', numero_documento: 'AB12345' })
   })
 
   it('un rol desconocido se rechaza', async () => {

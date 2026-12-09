@@ -26,9 +26,9 @@ export const LIMITES = {
   codigo: 20,
 } as const
 
-// El registro usa «PP» y la gestión de usuarios «PAS» para el pasaporte.
-export type TipoDocumento = 'CC' | 'TI' | 'CE' | 'PP' | 'PAS'
-export const TIPOS_DOCUMENTO: readonly TipoDocumento[] = ['CC', 'TI', 'CE', 'PP', 'PAS']
+// Los que acepta la API (tipo_documento): el pasaporte es «PAS», no «PP».
+export type TipoDocumento = 'CC' | 'TI' | 'CE' | 'PAS'
+export const TIPOS_DOCUMENTO: readonly TipoDocumento[] = ['CC', 'TI', 'CE', 'PAS']
 
 /** Cédula y tarjeta de identidad son solo números; extranjería y pasaporte, alfanuméricos. */
 const esNumerico = (tipo: string) => tipo === 'CC' || tipo === 'TI'

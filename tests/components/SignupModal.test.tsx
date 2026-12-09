@@ -74,7 +74,7 @@ describe('SignupModal · cada campo solo acepta sus caracteres', () => {
     render(<SignupModal open onClose={vi.fn()} onSwitchToLogin={vi.fn()} />)
     const tipo = screen.getByLabelText('Tipo de documento') as HTMLSelectElement
 
-    fireEvent.change(tipo, { target: { value: 'PP' } })
+    fireEvent.change(tipo, { target: { value: 'PAS' } })
     expect(escribir('Número de documento', 'ab12345')).toBe('AB12345')
 
     fireEvent.change(tipo, { target: { value: 'CC' } })

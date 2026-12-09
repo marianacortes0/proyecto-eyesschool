@@ -59,7 +59,7 @@ describe('limpieza mientras se escribe', () => {
     ['1.234.567', 'CC', '1234567'],
     ['12a34-56', 'TI', '123456'],
     ['12345678901234', 'CC', '1234567890'],
-    ['ab-123 45', 'PP', 'AB12345'],
+    ['ab-123 45', 'PAS', 'AB12345'],
     ['ce.987*x', 'CE', 'CE987X'],
   ])('documento %j (%s) → %j', (entrada, tipo, salida) => {
     expect(limpiarDocumento(entrada, tipo)).toBe(salida)
@@ -190,8 +190,10 @@ describe('validación en el servidor', () => {
     ['CC', '12345678901', false],
     ['CC', '12.345.678', false],
     ['CE', 'AB12345', true],
-    ['PP', 'ab12345', false],
-    ['PP', 'AB-12345', false],
+    ['PAS', 'ab12345', false],
+    ['PAS', 'AB-12345', false],
+    // La API rechaza «PP» (DEF: el registro lo enviaba y fallaba con 422).
+    ['PP', 'AB12345', false],
     ['XX', '1234567', false],
   ])('documento %s %j válido: %s', (tipo, numero, valido) => {
     expect(validarDocumento(tipo, numero) === null).toBe(valido)
@@ -315,7 +317,7 @@ describe('resto de formularios · validación', () => {
     )
   })
 
-  it('el pasaporte de la gestión de usuarios (PAS) es alfanumérico', () => {
+  it('el pasaporte (PAS, el código que acepta la API) es alfanumérico', () => {
     expect(validarDocumento('PAS', 'AB12345')).toBeNull()
     expect(limpiarDocumento('ab-123.45', 'PAS')).toBe('AB12345')
   })

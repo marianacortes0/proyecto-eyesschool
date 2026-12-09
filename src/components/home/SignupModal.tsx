@@ -215,7 +215,7 @@ export default function SignupModal({
                 <option value="CC">CC</option>
                 <option value="TI">TI</option>
                 <option value="CE">CE</option>
-                <option value="PP">PP</option>
+                <option value="PAS">PAS</option>
               </select>
               {errorCampo('docType')}
             </div>
