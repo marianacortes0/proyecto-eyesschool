@@ -57,3 +57,16 @@ describe('acciones de usuarios ante un 5xx sin JSON (CP-SIS-026)', () => {
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/^API 503 \(DELETE \/usuarios\/7\)/), expect.any(String))
   })
 })
+
+describe('login · correo mal escrito', () => {
+  it.each(['luz@colegio', 'luz colegio@x.co', '<script>@x.co'])(
+    '%j se rechaza sin llamar a la API',
+    async (email) => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+
+      expect(await login(null, form({ email, password: 'Colegio#2026' }))).toEqual({ error: 'Ingresa un correo válido.' })
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+})

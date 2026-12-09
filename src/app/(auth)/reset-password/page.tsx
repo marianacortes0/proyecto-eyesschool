@@ -5,6 +5,7 @@ import { resetPassword } from '@/auth/actions'
 import Link from 'next/link'
 import PasswordChecklist from '@/components/auth/PasswordChecklist'
 import { isPasswordValid } from '@/lib/utils/password'
+import { LIMITES, aplicarFiltro, limpiarPassword } from '@/lib/utils/validacion'
 
 export default function ResetPasswordPage() {
   const [state, formAction, pending] = useActionState(resetPassword, null)
@@ -75,8 +76,10 @@ export default function ResetPasswordPage() {
                       required
                       minLength={8}
                       placeholder="Mínimo 8 caracteres"
+                      maxLength={LIMITES.password}
+                      autoComplete="new-password"
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => setPassword(aplicarFiltro(e.currentTarget, limpiarPassword))}
                       className="block w-full px-3 py-2 bg-slate-50/50 dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 rounded-xl focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white text-xs outline-none transition-all"
                     />
                   </div>
@@ -95,8 +98,10 @@ export default function ResetPasswordPage() {
                       type="password"
                       required
                       placeholder="Repite la contraseña"
+                      maxLength={LIMITES.password}
+                      autoComplete="new-password"
                       value={confirm}
-                      onChange={(e) => setConfirm(e.target.value)}
+                      onChange={(e) => setConfirm(aplicarFiltro(e.currentTarget, limpiarPassword))}
                       className="block w-full px-3 py-2 bg-slate-50/50 dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 rounded-xl focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white text-xs outline-none transition-all"
                     />
                   </div>

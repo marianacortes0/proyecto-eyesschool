@@ -5,6 +5,8 @@ import { ROL_NOMBRES, type UsuarioConRol } from '@/services/usuarios/usuariosSer
 import { ApiError, errorMessage } from '@/services/api/client'
 import { conMotivo } from '@/services/api/conMotivo'
 import { hoyColegio } from '@/lib/utils/fecha'
+import { isPasswordValid } from '@/lib/utils/password'
+import { validarDatosPersona } from '@/lib/utils/validacion'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1'
 
@@ -97,6 +99,25 @@ const ID_ROL_PADRE      = 4
 const ID_ROL_ADMIN      = 3
 
 export async function createUsuarioConAuth(data: CreateUsuarioConAuthData): Promise<{ error?: string }> {
+  // Los mismos caracteres permitidos que el formulario, por si se llama sin pasar por él.
+  const invalido = validarDatosPersona({
+    primerNombre: data.primerNombre,
+    segundoNombre: data.segundoNombre ?? null,
+    primerApellido: data.primerApellido,
+    segundoApellido: data.segundoApellido ?? null,
+    tipoDocumento: data.tipoDocumento,
+    numeroDocumento: data.numeroDocumento,
+    correo: data.correo,
+    password: data.password,
+    telefono: data.telefono ?? null,
+    direccion: data.direccion ?? null,
+    institucion: data.institucion ?? null,
+  })
+  if (invalido) return { error: invalido.motivo }
+  if (!isPasswordValid(data.password)) {
+    return { error: 'La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y carácter especial.' }
+  }
+
   return conMotivo(async () => {
   const usuario = await apiFetch<Record<string, unknown>>('/usuarios', {
     method: 'POST',

@@ -11,6 +11,7 @@ import Pagination from '@/components/ui/Pagination'
 import { usePagination } from '@/hooks/usePagination'
 import ErrorCarga from '@/components/ui/ErrorCarga'
 import { porTexto } from '@/lib/utils/orden'
+import { LIMITES, aplicarFiltro, limpiarNota, limpiarTexto, validarTexto } from '@/lib/utils/validacion'
 
 interface Props { role: Role; idUsuarioRegistrador: number; initialData?: NotasBootstrap }
 
@@ -443,6 +444,12 @@ function NotaModal({ mode, nota, estudiantes, materias, cursos, saving, onClose,
       notifyWarning('La nota debe estar entre 0.0 y 5.0')
       return
     }
+    const obsInvalida = validarTexto(observacion, 'La observación')
+    if (obsInvalida) {
+      setFormError(obsInvalida)
+      notifyWarning(obsInvalida)
+      return
+    }
 
     if (mode === 'create') {
       if (!jornada || !grado) {
@@ -586,14 +593,14 @@ function NotaModal({ mode, nota, estudiantes, materias, cursos, saving, onClose,
             </label>
             <div className="flex items-center gap-3">
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
+                aria-label="Nota"
                 required
-                step="0.1"
-                min="0"
-                max="5"
+                maxLength={3}
                 placeholder="Ej: 4.5"
                 value={notaVal}
-                onChange={e => setNotaVal(e.target.value)}
+                onChange={e => setNotaVal(aplicarFiltro(e.currentTarget, limpiarNota))}
                 className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               />
               {hasPreview && (
@@ -610,8 +617,10 @@ function NotaModal({ mode, nota, estudiantes, materias, cursos, saving, onClose,
             </label>
             <textarea
               rows={2}
+              aria-label="Observación"
+              maxLength={LIMITES.texto}
               value={observacion}
-              onChange={e => setObservacion(e.target.value)}
+              onChange={e => setObservacion(aplicarFiltro(e.currentTarget, limpiarTexto))}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
             />
           </div>

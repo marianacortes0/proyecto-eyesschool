@@ -1,9 +1,21 @@
 'use client';
 
-import { useActionState, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useActionState, useEffect, useMemo, useState, useSyncExternalStore, type ChangeEvent, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { register, getCursos, getEspecializaciones } from '@/auth/actions';
 import PasswordChecklist from '@/components/auth/PasswordChecklist';
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarDireccion,
+  limpiarDocumento,
+  limpiarIdEstudiante,
+  limpiarInstitucion,
+  limpiarNombre,
+  limpiarPassword,
+  limpiarTelefono,
+} from '@/lib/utils/validacion';
 
 type Curso = { idCurso: number; nombreCurso: string; grado: string; jornada: string };
 type Especializacion = { idEspecializacion: number; nombreEspecializacion: string };
@@ -21,6 +33,25 @@ const field: CSSProperties = {
   width: '100%', boxSizing: 'border-box', padding: '10px 13px', borderRadius: 10,
   border: '1.5px solid rgba(130,100,220,.35)', background: 'rgba(12,7,30,.6)',
   color: '#fff', fontSize: 13, fontFamily: "'Space Grotesk',sans-serif", outline: 'none',
+};
+
+/** Quita, mientras se escribe, los caracteres que no van en el campo. */
+const filtrar = (limpiar: (v: string) => string) => (e: ChangeEvent<HTMLInputElement>) => {
+  aplicarFiltro(e.currentTarget, limpiar);
+};
+
+/** El número de documento depende del tipo: CC/TI solo dígitos, CE/PP alfanumérico. */
+const tipoDocumento = (form: HTMLFormElement | null) =>
+  (form?.elements.namedItem('docType') as HTMLSelectElement | null)?.value ?? 'CC';
+const filtrarDocumento = (e: ChangeEvent<HTMLInputElement>) => {
+  const tipo = tipoDocumento(e.currentTarget.form);
+  aplicarFiltro(e.currentTarget, v => limpiarDocumento(v, tipo));
+};
+/** Al cambiar el tipo, el número ya escrito se ajusta (p. ej. de PP a CC quita las letras). */
+const reajustarDocumento = (e: ChangeEvent<HTMLSelectElement>) => {
+  const numero = e.currentTarget.form?.elements.namedItem('docNumber') as HTMLInputElement | null;
+  const tipo = e.currentTarget.value;
+  if (numero) aplicarFiltro(numero, v => limpiarDocumento(v, tipo));
 };
 
 /** Registro en la propia landing, con el mismo diseño que el login. */
@@ -149,12 +180,14 @@ export default function SignupModal({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label style={label}>NOMBRE</label>
-              <input name="firstName" {...marca('firstName')} aria-label="Nombre" required placeholder="Tu nombre" style={field} />
+              <input name="firstName" {...marca('firstName')} aria-label="Nombre" required placeholder="Tu nombre"
+                autoComplete="given-name" maxLength={LIMITES.nombre} onChange={filtrar(limpiarNombre)} style={field} />
               {errorCampo('firstName')}
             </div>
             <div>
               <label style={label}>APELLIDO</label>
-              <input name="lastName" {...marca('lastName')} aria-label="Apellido" required placeholder="Tu apellido" style={field} />
+              <input name="lastName" {...marca('lastName')} aria-label="Apellido" required placeholder="Tu apellido"
+                autoComplete="family-name" maxLength={LIMITES.nombre} onChange={filtrar(limpiarNombre)} style={field} />
               {errorCampo('lastName')}
             </div>
           </div>
@@ -162,12 +195,14 @@ export default function SignupModal({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label style={label}>SEGUNDO NOMBRE</label>
-              <input name="secondName" {...marca('secondName')} placeholder="Opcional" style={field} />
+              <input name="secondName" {...marca('secondName')} aria-label="Segundo nombre" placeholder="Opcional"
+                autoComplete="additional-name" maxLength={LIMITES.nombre} onChange={filtrar(limpiarNombre)} style={field} />
               {errorCampo('secondName')}
             </div>
             <div>
               <label style={label}>SEGUNDO APELLIDO</label>
-              <input name="secondLastName" {...marca('secondLastName')} placeholder="Opcional" style={field} />
+              <input name="secondLastName" {...marca('secondLastName')} aria-label="Segundo apellido" placeholder="Opcional"
+                autoComplete="off" maxLength={LIMITES.nombre} onChange={filtrar(limpiarNombre)} style={field} />
               {errorCampo('secondLastName')}
             </div>
           </div>
@@ -175,17 +210,19 @@ export default function SignupModal({
           <div style={{ display: 'grid', gridTemplateColumns: '80px 1fr', gap: 10 }}>
             <div>
               <label style={label}>DOC.</label>
-              <select name="docType" {...marca('docType')} aria-label="Tipo de documento" required defaultValue="CC" style={{ ...field, cursor: 'pointer' }}>
+              <select name="docType" {...marca('docType')} aria-label="Tipo de documento" required defaultValue="CC"
+                onChange={reajustarDocumento} style={{ ...field, cursor: 'pointer' }}>
                 <option value="CC">CC</option>
                 <option value="TI">TI</option>
                 <option value="CE">CE</option>
-                <option value="PP">PP</option>
+                <option value="PAS">PAS</option>
               </select>
               {errorCampo('docType')}
             </div>
             <div>
               <label style={label}>N° DOCUMENTO</label>
-              <input name="docNumber" {...marca('docNumber')} aria-label="Número de documento" required placeholder="Número" style={field} />
+              <input name="docNumber" {...marca('docNumber')} aria-label="Número de documento" required placeholder="Número"
+                autoComplete="off" maxLength={LIMITES.documento} onChange={filtrarDocumento} style={field} />
               {errorCampo('docNumber')}
             </div>
           </div>
@@ -203,14 +240,16 @@ export default function SignupModal({
             </div>
             <div>
               <label style={label}>TELÉFONO</label>
-              <input name="telefono" {...marca('telefono')} placeholder="Opcional" style={field} />
+              <input name="telefono" {...marca('telefono')} aria-label="Teléfono" type="tel" inputMode="tel" placeholder="Opcional"
+                autoComplete="tel" maxLength={LIMITES.telefono} onChange={filtrar(limpiarTelefono)} style={field} />
               {errorCampo('telefono')}
             </div>
           </div>
 
           <div>
             <label style={label}>DIRECCIÓN</label>
-            <input name="direccion" {...marca('direccion')} placeholder="Opcional" style={field} />
+            <input name="direccion" {...marca('direccion')} aria-label="Dirección" placeholder="Opcional"
+              autoComplete="street-address" maxLength={LIMITES.direccion} onChange={filtrar(limpiarDireccion)} style={field} />
               {errorCampo('direccion')}
           </div>
 
@@ -263,7 +302,8 @@ export default function SignupModal({
                 {especializaciones.map(e => <option key={e.idEspecializacion} value={e.idEspecializacion}>{e.nombreEspecializacion}</option>)}
               </select>
               {errorCampo('especializacionId')}
-              <input name="institucion" {...marca('institucion')} placeholder="Institución (opcional)" style={field} />
+              <input name="institucion" {...marca('institucion')} aria-label="Institución" placeholder="Institución (opcional)"
+                maxLength={LIMITES.institucion} onChange={filtrar(limpiarInstitucion)} style={field} />
               {errorCampo('institucion')}
             </>
           )}
@@ -272,7 +312,8 @@ export default function SignupModal({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <label style={label}>ID ESTUDIANTE</label>
-                <input name="idEstudianteVinculado" {...marca('idEstudianteVinculado')} aria-label="ID del estudiante" required type="number" placeholder="N° de estudiante" style={field} />
+                <input name="idEstudianteVinculado" {...marca('idEstudianteVinculado')} aria-label="ID del estudiante" required inputMode="numeric" placeholder="N° de estudiante"
+                  autoComplete="off" maxLength={LIMITES.idEstudiante} onChange={filtrar(limpiarIdEstudiante)} style={field} />
               {errorCampo('idEstudianteVinculado')}
               </div>
               <div>
@@ -298,7 +339,8 @@ export default function SignupModal({
 
           <div>
             <label style={label}>CORREO</label>
-            <input name="email" {...marca('email')} aria-label="Correo" type="email" required placeholder="tu@institucion.edu" style={field} />
+            <input name="email" {...marca('email')} aria-label="Correo" type="email" required placeholder="tu@institucion.edu"
+              autoComplete="email" maxLength={LIMITES.correo} onChange={filtrar(limpiarCorreo)} style={field} />
               {errorCampo('email')}
           </div>
           <div>
@@ -308,8 +350,10 @@ export default function SignupModal({
               type="password"
               required
               placeholder="••••••••"
+              autoComplete="new-password"
+              maxLength={LIMITES.password}
               value={password}
-              onChange={e => setPassword(e.target.value)}
+              onChange={e => setPassword(aplicarFiltro(e.currentTarget, limpiarPassword))}
               style={field}
             />
             {errorCampo('password')}

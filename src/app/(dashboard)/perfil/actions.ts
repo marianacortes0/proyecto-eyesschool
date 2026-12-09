@@ -2,6 +2,8 @@
 
 import { cookies } from 'next/headers'
 import { hoyColegio } from '@/lib/utils/fecha'
+import { isPasswordValid } from '@/lib/utils/password'
+import { validarCaracteresPassword } from '@/lib/utils/validacion'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1'
 
@@ -97,6 +99,12 @@ export async function serverUpdatePassword(
   idUsuario: number,
   password: string
 ): Promise<void> {
+  // Misma política que el registro, aunque se llame sin pasar por el formulario.
+  const invalida = validarCaracteresPassword(password)
+  if (invalida) throw new Error(invalida)
+  if (!isPasswordValid(password)) {
+    throw new Error('La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y carácter especial.')
+  }
   await apiFetch(`/usuarios/${idUsuario}`, {
     method: 'PUT',
     body: JSON.stringify({ password }),

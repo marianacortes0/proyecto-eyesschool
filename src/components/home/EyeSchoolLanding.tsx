@@ -14,6 +14,13 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { login } from "@/auth/actions";
 import { notifySuccess, notifyInfo } from "@/lib/toast";
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarPasswordLogin,
+  validarCorreo,
+} from "@/lib/utils/validacion";
 import { LANDING_MARKUP } from "./eyeschoolMarkup";
 import SignupModal from "./SignupModal";
 
@@ -442,6 +449,20 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
     const passInput = loginView.querySelector('input[type="password"]') as HTMLInputElement | null;
     const submitBtn = loginView.querySelector("button") as HTMLButtonElement | null;
 
+    // El markup viene del diseño tal cual: los límites y filtros se añaden aquí.
+    if (emailInput) {
+      emailInput.maxLength = LIMITES.correo;
+      emailInput.autocomplete = "email";
+      emailInput.setAttribute("aria-label", "Correo");
+      on(emailInput, "input", () => aplicarFiltro(emailInput, limpiarCorreo));
+    }
+    if (passInput) {
+      passInput.maxLength = LIMITES.passwordLogin;
+      passInput.autocomplete = "current-password";
+      passInput.setAttribute("aria-label", "Contraseña");
+      on(passInput, "input", () => aplicarFiltro(passInput, limpiarPasswordLogin));
+    }
+
     // Mensaje de error bajo el formulario
     const errEl = document.createElement("p");
     errEl.style.cssText =
@@ -461,6 +482,10 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
       const password = passInput?.value || "";
       if (!correo || !password) {
         errEl.textContent = "Ingresa tu correo y contraseña.";
+        return;
+      }
+      if (validarCorreo(correo)) {
+        errEl.textContent = "Ingresa un correo válido (ej. nombre@colegio.edu.co).";
         return;
       }
       busy = true;

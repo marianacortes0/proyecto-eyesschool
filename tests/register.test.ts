@@ -19,7 +19,7 @@ const COMUNES = {
   firstName: 'Ana',
   lastName: 'Pérez',
   docType: 'CC',
-  docNumber: '1001',
+  docNumber: '1001234',
 }
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -70,6 +70,46 @@ describe('register (WEB-05 · validación antes de llamar a la API)', () => {
 
     expect((r as { error: string }).error).toMatch(/carácter especial/i)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  // Caracteres no permitidos: la acción los rechaza aunque se salte el formulario,
+  // y dice qué campo falló para mostrarlo junto a él.
+  it.each([
+    ['firstName', { firstName: 'Ana3' }, /letras/],
+    ['lastName', { lastName: '<script>' }, /letras/],
+    ['secondName', { secondName: 'L@ura' }, /letras/],
+    ['docNumber', { docNumber: '12.345.678' }, /dígitos/],
+    ['docNumber', { docType: 'PAS', docNumber: 'AB-123' }, /letras o números/],
+    ['telefono', { telefono: '300-abc' }, /teléfono/],
+    ['direccion', { direccion: 'Calle 1 <b>' }, /dirección/],
+    ['email', { email: 'luz@colegio' }, /correo válido/],
+    ['password', { password: 'Colegio #2026' }, /espacios/],
+  ])('un valor con caracteres no permitidos en %s se rechaza y señala el campo', async (campo, extra, mensaje) => {
+    const r = await register(null, form({ ...COMUNES, roleId: '3', cargo: 'Rectoría', ...extra }))
+
+    expect(r).toMatchObject({ campo })
+    expect((r as { error: string }).error).toMatch(mensaje)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('el ID del estudiante vinculado debe ser un entero positivo', async () => {
+    const r = await register(null, form({ ...COMUNES, roleId: '4', idEstudianteVinculado: '1e3', parentesco: 'Madre' }))
+
+    expect(r).toMatchObject({ campo: 'idEstudianteVinculado' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('la institución del docente no admite símbolos raros', async () => {
+    const r = await register(null, form({ ...COMUNES, roleId: '1', especializacionId: '3', institucion: 'Uni <x>' }))
+
+    expect(r).toMatchObject({ campo: 'institucion' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('pasaporte en minúsculas se envía en mayúsculas', async () => {
+    await registrar({ ...COMUNES, docType: 'PAS', docNumber: 'ab12345', roleId: '2', courseId: '5' })
+
+    expect(cuerpoEnviado()).toMatchObject({ tipo_documento: 'PAS', numero_documento: 'AB12345' })
   })
 
   it('un rol desconocido se rechaza', async () => {

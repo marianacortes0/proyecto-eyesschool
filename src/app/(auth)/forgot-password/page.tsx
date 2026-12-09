@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 import { forgotPassword } from '@/auth/actions'
 import Link from 'next/link'
+import { LIMITES, aplicarFiltro, limpiarCorreo } from '@/lib/utils/validacion'
 
 export default function ForgotPasswordPage() {
   const [state, formAction, pending] = useActionState(forgotPassword, null)
@@ -53,6 +54,9 @@ export default function ForgotPasswordPage() {
                       name="email"
                       type="email"
                       required
+                      autoComplete="email"
+                      maxLength={LIMITES.correo}
+                      onChange={(e) => aplicarFiltro(e.currentTarget, limpiarCorreo)}
                       placeholder="tu@correo.com"
                       className="block w-full px-3 py-2 bg-slate-50/50 dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 rounded-xl focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white text-xs outline-none transition-all"
                     />

@@ -24,6 +24,27 @@ import {
 import { useAuth } from '@/hooks/useAuth'
 import { notifySuccess, notifyError, notifyWarning } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/errors'
+import PasswordChecklist from '@/components/auth/PasswordChecklist'
+import { isPasswordValid } from '@/lib/utils/password'
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarDireccion,
+  limpiarDocumento,
+  limpiarInstitucion,
+  limpiarNombre,
+  limpiarPassword,
+  limpiarTelefono,
+  limpiarTextoCorto,
+  validarDatosPersona,
+  validarInstitucion,
+  validarTextoCorto,
+} from '@/lib/utils/validacion'
+
+/** Quita, mientras se escribe, los caracteres que no van en el campo. */
+const filtrar = (limpiar: (v: string) => string, guardar: (v: string) => void) =>
+  (e: React.ChangeEvent<HTMLInputElement>) => guardar(aplicarFiltro(e.currentTarget, limpiar))
+const MAX_OCUPACION = 60
 
 const GENEROS   = ['M', 'F'] as const
 const CARGOS_ADMIN = ['Rector', 'Coordinador', 'Secretario', 'Tesorero', 'Orientador', 'Otro'] as const
@@ -200,6 +221,8 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
   const handleAddEspecializacion = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!espSeleccionada) { setErrorEsp('Selecciona una especialización'); return }
+    const institucionInvalida = validarInstitucion(institucionEsp.trim() || null)
+    if (institucionInvalida) { setErrorEsp(institucionInvalida); return }
     setSavingEsp(true); setErrorEsp(null)
     try {
       let profId = idProfesor
@@ -282,8 +305,8 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
       notifyWarning('Complete todos los campos requeridos')
       return
     }
-    if (newPassword.length < 6) {
-      notifyWarning('La contraseña debe tener al menos 6 caracteres')
+    if (!isPasswordValid(newPassword)) {
+      notifyWarning('La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y carácter especial')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -310,21 +333,33 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
       notifyWarning('Complete todos los campos requeridos')
       return
     }
-    if (telefono && !/^[0-9+\s()-]{7,15}$/.test(telefono.trim())) {
-      notifyWarning('Ingrese un teléfono válido (7 a 15 dígitos)')
+    // Solo se revisa lo que cambió: un dato antiguo que no cumpla la regla no
+    // impide guardar el resto.
+    const siCambio = (valor: string, antes: string | null | undefined) =>
+      valor === (antes ?? '') ? undefined : valor
+    const invalido = validarDatosPersona({
+      primerNombre: siCambio(primerNombre.trim(), perfil.primerNombre),
+      segundoNombre: siCambio(segundoNombre.trim(), perfil.segundoNombre),
+      primerApellido: siCambio(primerApellido.trim(), perfil.primerApellido),
+      segundoApellido: siCambio(segundoApellido.trim(), perfil.segundoApellido),
+      telefono: siCambio(telefono.trim(), perfil.telefono),
+      direccion: siCambio(direccion.trim(), perfil.direccion),
+    })
+    if (invalido) {
+      notifyWarning(invalido.motivo)
       return
     }
     setSaving(true); setError(null); setSuccess(false)
     try {
       await serverUpdateUsuario(perfil.idUsuario, {
-        primerNombre,
-        segundoNombre:   segundoNombre   || null,
-        primerApellido,
-        segundoApellido: segundoApellido || null,
+        primerNombre:    primerNombre.trim(),
+        segundoNombre:   segundoNombre.trim()   || null,
+        primerApellido:  primerApellido.trim(),
+        segundoApellido: segundoApellido.trim() || null,
         tipoDocumento:   tipoDocumento   || null,
         numeroDocumento: numeroDocumento || null,
-        telefono:        telefono        || null,
-        direccion:       direccion       || null,
+        telefono:        telefono.trim()        || null,
+        direccion:       direccion.trim()       || null,
         genero:          genero          || null,
       })
       setSuccess(true)
@@ -374,10 +409,12 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
     e.preventDefault()
     if (!estudianteAsociado) { setErrorPadre('Busca y selecciona un estudiante primero'); return }
     if (!parentesco) { setErrorPadre('Selecciona el parentesco'); return }
+    const ocupacionInvalida = validarTextoCorto(ocupacion.trim(), 'La ocupación', { obligatorio: false, max: MAX_OCUPACION })
+    if (ocupacionInvalida) { setErrorPadre(ocupacionInvalida); return }
     if (!perfil) return
     setSavingPadre(true); setSuccessPadre(false); setErrorPadre(null)
     try {
-      await serverUpsertPadre(perfil.idUsuario, estudianteAsociado.idEstudiante, parentesco, ocupacion || null)
+      await serverUpsertPadre(perfil.idUsuario, estudianteAsociado.idEstudiante, parentesco, ocupacion.trim() || null)
       setPadreData(prev => ({
         idPadre:     prev?.idPadre ?? 0,
         idEstudiante: estudianteAsociado.idEstudiante,
@@ -479,22 +516,22 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Primer nombre <span className="text-red-500">*</span></label>
-            <input required value={primerNombre} onChange={e => setPrimerNombre(e.target.value)} className={inputCls} />
+            <input required aria-label="Primer nombre" maxLength={LIMITES.nombre} value={primerNombre} onChange={filtrar(limpiarNombre, setPrimerNombre)} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Segundo nombre</label>
-            <input value={segundoNombre} onChange={e => setSegundoNombre(e.target.value)} className={inputCls} />
+            <input aria-label="Segundo nombre" maxLength={LIMITES.nombre} value={segundoNombre} onChange={filtrar(limpiarNombre, setSegundoNombre)} className={inputCls} />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Primer apellido <span className="text-red-500">*</span></label>
-            <input required value={primerApellido} onChange={e => setPrimerApellido(e.target.value)} className={inputCls} />
+            <input required aria-label="Primer apellido" maxLength={LIMITES.nombre} value={primerApellido} onChange={filtrar(limpiarNombre, setPrimerApellido)} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Segundo apellido</label>
-            <input value={segundoApellido} onChange={e => setSegundoApellido(e.target.value)} className={inputCls} />
+            <input aria-label="Segundo apellido" maxLength={LIMITES.nombre} value={segundoApellido} onChange={filtrar(limpiarNombre, setSegundoApellido)} className={inputCls} />
           </div>
         </div>
 
@@ -517,7 +554,7 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Teléfono</label>
-            <input type="tel" value={telefono} onChange={e => setTelefono(e.target.value)} placeholder="Ej: 3001234567" className={inputCls} />
+            <input type="tel" inputMode="tel" aria-label="Teléfono" maxLength={LIMITES.telefono} value={telefono} onChange={filtrar(limpiarTelefono, setTelefono)} placeholder="Ej: 3001234567" className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Género</label>
@@ -530,7 +567,7 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
 
         <div>
           <label className={labelCls}>Dirección</label>
-          <input value={direccion} onChange={e => setDireccion(e.target.value)} placeholder="Ej: Calle 123 # 45-67, Bogotá" className={inputCls} />
+          <input aria-label="Dirección" maxLength={LIMITES.direccion} value={direccion} onChange={filtrar(limpiarDireccion, setDireccion)} placeholder="Ej: Calle 123 # 45-67, Bogotá" className={inputCls} />
         </div>
 
         {/* Datos de solo lectura */}
@@ -580,9 +617,11 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
             <label className={labelCls}>Nueva contraseña</label>
             <input
               type="password"
+              aria-label="Nueva contraseña"
+              maxLength={LIMITES.password}
               value={newPassword}
-              onChange={e => setNewPassword(e.target.value)}
-              placeholder="Mínimo 6 caracteres"
+              onChange={filtrar(limpiarPassword, setNewPassword)}
+              placeholder="Mínimo 8 caracteres"
               autoComplete="new-password"
               className={inputCls}
             />
@@ -591,14 +630,17 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
             <label className={labelCls}>Confirmar contraseña</label>
             <input
               type="password"
+              aria-label="Confirmar contraseña"
+              maxLength={LIMITES.password}
               value={confirmPassword}
-              onChange={e => setConfirmPassword(e.target.value)}
+              onChange={filtrar(limpiarPassword, setConfirmPassword)}
               placeholder="Repite la contraseña"
               autoComplete="new-password"
               className={inputCls}
             />
           </div>
         </div>
+        <PasswordChecklist password={newPassword} ocultarSiVacio />
         <div className="flex justify-end">
           <button type="submit" disabled={savingPassword}
             className="px-6 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors">
@@ -692,7 +734,7 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
                 </div>
                 <div>
                   <label className={labelCls}>Institución</label>
-                  <input value={institucionEsp} onChange={e => setInstitucionEsp(e.target.value)} placeholder="Ej: Universidad Nacional" className={inputCls} />
+                  <input aria-label="Institución" maxLength={LIMITES.institucion} value={institucionEsp} onChange={filtrar(limpiarInstitucion, setInstitucionEsp)} placeholder="Ej: Universidad Nacional" className={inputCls} />
                 </div>
               </div>
               {errorEsp && <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 px-3 py-2 rounded-lg">{errorEsp}</p>}
@@ -857,8 +899,10 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
             <div className="flex gap-2">
               <input
                 type="text"
+                aria-label="Documento del estudiante"
+                maxLength={LIMITES.documento}
                 value={docBusqueda}
-                onChange={e => { setDocBusqueda(e.target.value); setEstudianteAsociado(null) }}
+                onChange={e => { setDocBusqueda(aplicarFiltro(e.currentTarget, v => limpiarDocumento(v, 'CE'))); setEstudianteAsociado(null) }}
                 placeholder="Número de documento..."
                 className={inputCls}
               />
@@ -895,8 +939,10 @@ export default function PerfilClient({ role, perfilServer = null, adminDataServe
             <label className={labelCls}>Ocupación</label>
             <input
               type="text"
+              aria-label="Ocupación"
+              maxLength={MAX_OCUPACION}
               value={ocupacion}
-              onChange={e => setOcupacion(e.target.value)}
+              onChange={filtrar(v => limpiarTextoCorto(v, MAX_OCUPACION), setOcupacion)}
               placeholder="Ej: Ingeniero, Comerciante..."
               className={inputCls}
             />
