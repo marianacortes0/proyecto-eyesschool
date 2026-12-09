@@ -4,6 +4,17 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { mapRolToKey } from '@/lib/utils/permissions'
 import { isPasswordValid, passwordChecks, PASSWORD_RULE_LABELS } from '@/lib/utils/password'
+import {
+  LIMITES,
+  validarCaracteresPassword,
+  validarCorreo,
+  validarDireccion,
+  validarDocumento,
+  validarIdEstudiante,
+  validarInstitucion,
+  validarNombre,
+  validarTelefono,
+} from '@/lib/utils/validacion'
 import { ACCESS_MAX_AGE, REFRESH_MAX_AGE, cookieOptions } from '@/lib/auth/cookies'
 import { errorMessage } from '@/services/api/client'
 import { esTiempoAgotado, fetchConLimite } from '@/services/api/conLimite'
@@ -60,6 +71,9 @@ export async function login(prevState: unknown, formData: FormData) {
   if (!correo || !password) {
     return { error: 'Por favor, ingresa el correo y la contraseña' }
   }
+  // Un correo mal escrito no llega a la API (ni gasta un intento de login).
+  if (validarCorreo(correo)) return { error: 'Ingresa un correo válido.' }
+  if (password.length > LIMITES.passwordLogin) return { error: 'Credenciales inválidas, intenta nuevamente.' }
 
   // Repetir el login no tiene efectos (solo emite otro token): si la API no
   // responde a tiempo se reintenta una vez y después se avisa (DEF-WEB-07).
@@ -213,6 +227,14 @@ function campoDelFormulario(detail: unknown): string | undefined {
   return CAMPO_FORMULARIO[String(loc.at(-1))]
 }
 
+/** El primer campo con un valor no permitido, con su motivo junto al campo (como un 422). */
+function primerRechazo(campos: [string, string | null][]) {
+  const hallado = campos.find(([, motivo]) => motivo)
+  if (!hallado) return null
+  const [campo, motivo] = hallado as [string, string]
+  return { error: motivo, campo, motivo }
+}
+
 export async function register(prevState: unknown, formData: FormData) {
   const email = (formData.get('email') as string)?.trim().toLowerCase() ?? ''
   const password = formData.get('password') as string
@@ -221,7 +243,7 @@ export async function register(prevState: unknown, formData: FormData) {
   const lastName = (formData.get('lastName') as string)?.trim() ?? ''
   const secondLastName = (formData.get('secondLastName') as string)?.trim() ?? ''
   const docType = formData.get('docType') as string
-  const docNumber = (formData.get('docNumber') as string)?.trim() ?? ''
+  const docNumber = (formData.get('docNumber') as string)?.trim().toUpperCase() ?? ''
   const genero = (formData.get('genero') as string) || null
   const direccion = (formData.get('direccion') as string)?.trim() || null
   const telefono = (formData.get('telefono') as string)?.trim() || null
@@ -241,19 +263,37 @@ export async function register(prevState: unknown, formData: FormData) {
     return { error: 'La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y carácter especial.' }
   }
 
+  // Caracteres permitidos por campo: el formulario ya los filtra al escribir,
+  // pero la acción se puede llamar sin pasar por él.
+  const rechazo = primerRechazo([
+    ['firstName', validarNombre(firstName, 'El nombre')],
+    ['secondName', validarNombre(secondName, 'El segundo nombre', false)],
+    ['lastName', validarNombre(lastName, 'El apellido')],
+    ['secondLastName', validarNombre(secondLastName, 'El segundo apellido', false)],
+    ['docNumber', validarDocumento(docType, docNumber)],
+    ['telefono', validarTelefono(telefono)],
+    ['direccion', validarDireccion(direccion)],
+    ['email', validarCorreo(email)],
+    ['password', validarCaracteresPassword(password)],
+  ])
+  if (rechazo) return rechazo
+
   // Validaciones por rol + campos específicos
   const especifico: Record<string, unknown> = {}
   if (roleId === 2) {
     if (!courseId) return { error: 'Selecciona el curso al que perteneces' }
     especifico.id_curso_actual = Number.parseInt(courseId, 10)
   } else if (roleId === 4) {
-    if (!idEstudianteVinculado) return { error: 'Ingresa el ID del estudiante vinculado' }
+    const idInvalido = validarIdEstudiante(idEstudianteVinculado)
+    if (idInvalido) return { error: idInvalido, campo: 'idEstudianteVinculado', motivo: idInvalido }
     if (!parentesco) return { error: 'Selecciona el parentesco' }
-    especifico.id_estudiante_vinculado = Number.parseInt(idEstudianteVinculado, 10)
+    especifico.id_estudiante_vinculado = Number.parseInt(idEstudianteVinculado as string, 10)
     especifico.parentesco = parentesco
   } else if (roleId === 1) {
     if (!especializacionId) return { error: 'Selecciona tu especialización' }
     especifico.id_especializacion = Number.parseInt(especializacionId, 10)
+    const institucionInvalida = validarInstitucion(institucion)
+    if (institucionInvalida) return { error: institucionInvalida, campo: 'institucion', motivo: institucionInvalida }
     if (institucion) especifico.institucion = institucion
   } else if (roleId === 3) {
     if (!cargo) return { error: 'Selecciona tu cargo' }
