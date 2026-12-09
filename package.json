@@ -15,7 +15,8 @@
     "trazabilidad": "node scripts/trazabilidad.mjs",
     "qa:datos": "node scripts/qa-datos.mjs",
     "qa:contrato-rutas": "node scripts/contrato-rutas.mjs",
-    "qa:api-fallas": "node scripts/api-fallas.mjs"
+    "qa:api-fallas": "node scripts/api-fallas.mjs",
+    "qa:vivo": "node scripts/prueba-vivo.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

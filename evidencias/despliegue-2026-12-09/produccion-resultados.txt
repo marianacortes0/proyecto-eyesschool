@@ -1,0 +1,36 @@
+PASA   GET /  — HTTP 200
+PASA   GET /home/nosotros  — HTTP 200
+PASA   GET /home/beneficios  — HTTP 200
+PASA   GET /home/support  — HTTP 200
+PASA   GET /forgot-password  — HTTP 200
+PASA   GET /reset-password  — HTTP 200
+PASA   /admin sin sesión → login  — terminó en / (respuesta 307)
+PASA   /general sin sesión → login  — terminó en / (respuesta 307)
+PASA   /usuarios sin sesión → login  — terminó en / (respuesta 307)
+PASA   /notas sin sesión → login  — terminó en / (respuesta 307)
+PASA   /perfil sin sesión → login  — terminó en / (respuesta 307)
+PASA   login: el correo filtra espacios, < > y la 2.ª @  — luzcolegio@x.co
+PASA   login: maxLength del correo = 100
+PASA   login: correo sin dominio se rechaza en el navegador  — Ingresa un correo válido (ej. nombre@colegio.edu.co).
+PASA   login: cuenta inexistente → «Credenciales inválidas» de la API  — Credenciales inválidas (14.8 s)
+PASA   registro: Nombre «Ana3$María» → «AnaMaría»  — quedó «AnaMaría»
+PASA   registro: Apellido «Pérez<b>» → «Pérezb»  — quedó «Pérezb»
+PASA   registro: Número de documento «1.234.567» → «1234567»  — quedó «1234567»
+PASA   registro: Teléfono «+57 300-123 4567» → «+573001234567»  — quedó «+573001234567»
+PASA   registro: Dirección «Calle 10 # 5-23 !» → «Calle 10 # 5-23 »  — quedó «Calle 10 # 5-23 »
+PASA   registro: Correo «ana @colegio.edu» → «ana@colegio.edu»  — quedó «ana@colegio.edu»
+PASA   registro: Contraseña «Clave 2026# ñ» → «Clave2026#»  — quedó «Clave2026#»
+PASA   registro: pasaporte (PAS) admite letras en mayúscula  — AB12345
+PASA   registro: al volver a CC se quitan las letras
+PASA   registro: las jornadas se cargan desde la API (/cursos)  — Mañana, Tarde, Selecciona jornada y grado
+PASA   registro: la Server Action rechaza la dirección y la señala en su campo  — La dirección debe tener entre 5 y 100 caracteres.
+PASA   recuperación: el correo filtra espacios
+PASA   recuperación: correo sin dominio se rechaza en la Server Action
+PASA   soporte: el nombre filtra números y < >
+PASA   soporte: la cédula solo admite dígitos
+PASA   soporte: el mensaje quita < >
+PASA   soporte: incompleto no se envía (alerta)  — Todos los campos son obligatorios
+PASA   cabeceras: Content-Security-Policy
+PASA   cabeceras: X-Frame-Options / frame-ancestors
+
+34 de 34 pasan.
