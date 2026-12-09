@@ -8,6 +8,7 @@ import { getErrorMessage } from '@/lib/errors'
 
 import { hoyColegio } from '@/lib/utils/fecha'
 import { porTexto } from '@/lib/utils/orden'
+import { LIMITES, aplicarFiltro, limpiarTexto, validarTexto } from '@/lib/utils/validacion'
 type Props = {
   mode: ModalMode
   registro: RegistroAsistencia | null
@@ -120,6 +121,11 @@ export default function AsistenciaModal({
     }
     if (!fecha) {
       setFormError('La fecha es obligatoria')
+      return
+    }
+    const obsInvalida = validarTexto(observacion, 'La observación')
+    if (obsInvalida) {
+      setFormError(obsInvalida)
       return
     }
 
@@ -333,8 +339,10 @@ export default function AsistenciaModal({
             </label>
             <textarea
               rows={3}
+              aria-label="Observaciones"
+              maxLength={LIMITES.texto}
               value={observacion}
-              onChange={(e) => setObservacion(e.target.value)}
+              onChange={(e) => setObservacion(aplicarFiltro(e.currentTarget, limpiarTexto))}
               placeholder="Ej: llegó sin uniforme, presentó excusa médica..."
               className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm placeholder-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-primary"
             />

@@ -9,6 +9,19 @@ import { notifyWarning } from '@/lib/toast'
 import { hoyColegio } from '@/lib/utils/fecha'
 import ErrorCarga from '@/components/ui/ErrorCarga'
 import { porTexto } from '@/lib/utils/orden'
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarAnio,
+  limpiarCodigo,
+  limpiarTextoCorto,
+  validarCodigo,
+  validarTextoCorto,
+} from '@/lib/utils/validacion'
+
+/** Límites de los textos del módulo de horarios. */
+const MAX_SALON = 50
+const MAX_CURSO = 30
 
 const JORNADAS = ['Mañana', 'Tarde', 'Noche', 'Completa']
 
@@ -707,12 +720,14 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
     if (!idCurso) { setFormError('Selecciona un curso.'); notifyWarning('Seleccione todos los campos requeridos'); return }
     if (!idMateria) { setFormError('Selecciona una materia.'); notifyWarning('Seleccione todos los campos requeridos'); return }
     if (horaFin <= horaInicio) { setFormError('La hora fin debe ser mayor que la de inicio.'); return }
+    const salonInvalido = validarTextoCorto(salon.trim(), 'El salón', { max: MAX_SALON })
+    if (salonInvalido) { setFormError(salonInvalido); return }
 
     const payload = {
       dia,
       horaInicio: `${horaInicio}:00`,
       horaFin: `${horaFin}:00`,
-      salon,
+      salon: salon.trim(),
       idCurso: Number(idCurso),
       idMateria: Number(idMateria),
       activo,
@@ -787,7 +802,8 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Salón</label>
-            <input type="text" required placeholder="Ej: 201, Lab. Informática" value={salon} onChange={e => setSalon(e.target.value)}
+            <input type="text" required aria-label="Salón" maxLength={MAX_SALON} placeholder="Ej: 201, Lab. Informática" value={salon}
+              onChange={e => setSalon(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_SALON)))}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
           </div>
 
@@ -973,6 +989,11 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
       setFormError('Nombre, grado y jornada son requeridos.')
       return
     }
+    const cursoInvalido =
+      validarTextoCorto(nombreCurso.trim(), 'El nombre del curso', { max: MAX_CURSO }) ??
+      validarTextoCorto(grado.trim(), 'El grado', { max: MAX_CURSO })
+    if (cursoInvalido) { setFormError(cursoInvalido); return }
+    if (!/^20[2-9]\d$/.test(ano)) { setFormError('El año debe estar entre 2020 y 2099.'); return }
     const payload = { nombreCurso: nombreCurso.trim(), grado: grado.trim(), jornada, ano: Number(ano), activo }
     if (mode === 'create') onCreate(payload)
     else onUpdate(curso!.idCurso, payload)
@@ -992,8 +1013,10 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre del curso</label>
         <input
           required
+          aria-label="Nombre del curso"
+          maxLength={MAX_CURSO}
           value={nombreCurso}
-          onChange={e => setNombreCurso(e.target.value)}
+          onChange={e => setNombreCurso(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_CURSO)))}
           placeholder="Ej: 10A"
           className={SEL}
         />
@@ -1004,8 +1027,10 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Grado</label>
           <input
             required
+            aria-label="Grado"
+            maxLength={MAX_CURSO}
             value={grado}
-            onChange={e => setGrado(e.target.value)}
+            onChange={e => setGrado(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_CURSO)))}
             placeholder="Ej: Décimo"
             className={SEL}
           />
@@ -1024,11 +1049,13 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Año</label>
           <input
             required
-            type="number"
-            min="2020"
-            max="2099"
+            type="text"
+            inputMode="numeric"
+            aria-label="Año"
+            maxLength={4}
+            placeholder="Ej: 2026"
             value={ano}
-            onChange={e => setAno(e.target.value)}
+            onChange={e => setAno(aplicarFiltro(e.currentTarget, limpiarAnio))}
             className={SEL}
           />
         </div>
@@ -1247,9 +1274,13 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
   const [nombre, setNombre] = useState(materia?.nombreMateria ?? '')
   const [codigo, setCodigo] = useState(materia?.codigoMateria ?? '')
   const [activa, setActiva] = useState(materia?.activa ?? true)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido = validarTextoCorto(nombre.trim(), 'El nombre') ?? validarCodigo(codigo.trim())
+    setFormError(invalido)
+    if (invalido) return
     const payload = { nombreMateria: nombre.trim(), codigoMateria: codigo.trim(), activa }
     if (mode === 'create') onCreate(payload)
     else onUpdate(materia!.idMateria, payload)
@@ -1264,11 +1295,13 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre</label>
-        <input required value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Matemáticas" className={SEL} />
+        <input required aria-label="Nombre de la materia" maxLength={LIMITES.textoCorto} value={nombre}
+          onChange={e => setNombre(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))} placeholder="Ej: Matemáticas" className={SEL} />
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Código</label>
-        <input required value={codigo} onChange={e => setCodigo(e.target.value)} placeholder="Ej: MAT-01" className={SEL} />
+        <input required aria-label="Código de la materia" maxLength={LIMITES.codigo} value={codigo}
+          onChange={e => setCodigo(aplicarFiltro(e.currentTarget, limpiarCodigo))} placeholder="Ej: MAT-01" className={SEL} />
       </div>
       <label className="flex items-center gap-3 cursor-pointer">
         <div className="relative">
@@ -1278,6 +1311,7 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
         </div>
         <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{activa ? 'Activa' : 'Inactiva'}</span>
       </label>
+      {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
       <div className="flex justify-end gap-3 pt-2">
         <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">Cancelar</button>
         <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors">{saving ? 'Guardando...' : mode === 'create' ? 'Crear' : 'Guardar'}</button>
@@ -1297,9 +1331,13 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
   const SEL = 'w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary'
   const [nombre, setNombre] = useState(especializacion?.nombreEspecializacion ?? '')
   const [activo, setActivo] = useState(especializacion?.activo ?? true)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido = validarTextoCorto(nombre.trim(), 'El nombre')
+    setFormError(invalido)
+    if (invalido) return
     const payload = { nombreEspecializacion: nombre.trim(), activo }
     if (mode === 'create') onCreate(payload)
     else onUpdate(especializacion!.idEspecializacion, payload)
@@ -1314,7 +1352,8 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre</label>
-        <input required value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Matemáticas y Física" className={SEL} />
+        <input required aria-label="Nombre de la especialización" maxLength={LIMITES.textoCorto} value={nombre}
+          onChange={e => setNombre(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))} placeholder="Ej: Matemáticas y Física" className={SEL} />
       </div>
       <label className="flex items-center gap-3 cursor-pointer">
         <div className="relative">
@@ -1324,6 +1363,7 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
         </div>
         <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{activo ? 'Activo' : 'Inactivo'}</span>
       </label>
+      {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
       <div className="flex justify-end gap-3 pt-2">
         <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">Cancelar</button>
         <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors">{saving ? 'Guardando...' : mode === 'create' ? 'Crear' : 'Guardar'}</button>

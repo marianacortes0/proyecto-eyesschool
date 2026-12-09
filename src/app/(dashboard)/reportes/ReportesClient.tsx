@@ -19,6 +19,7 @@ import Pagination from '@/components/ui/Pagination'
 import { usePagination } from '@/hooks/usePagination'
 import { hoyColegio } from '@/lib/utils/fecha'
 import ErrorCarga from '@/components/ui/ErrorCarga'
+import { LIMITES, aplicarFiltro, limpiarBusqueda, limpiarTextoCorto, validarTextoCorto } from '@/lib/utils/validacion'
 
 const ESTADO_STYLE: Record<string, string> = {
   Pendiente:   'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300',
@@ -113,8 +114,10 @@ export default function ReportesClient({ role, idAdministrador, initialReportes 
         <input
           type="text"
           placeholder="Buscar por nombre..."
+          aria-label="Buscar reportes"
+          maxLength={LIMITES.busqueda}
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          onChange={e => setSearchQuery(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
           className="flex-1 min-w-[200px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <select aria-label="Tipo"
@@ -344,6 +347,11 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
+    const nombreInvalido = validarTextoCorto(nombreReporte.trim(), 'El nombre del reporte')
+    if (nombreInvalido) {
+      setFormError(nombreInvalido)
+      return
+    }
     if (fechaFin < fechaInicio) {
       setFormError('La fecha de fin debe ser mayor o igual a la de inicio.')
       return
@@ -382,8 +390,10 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
               type="text"
               required
               placeholder="Ej: Asistencia Primer Trimestre 2026"
+              aria-label="Nombre del reporte"
+              maxLength={LIMITES.textoCorto}
               value={nombreReporte}
-              onChange={e => setNombreReporte(e.target.value)}
+              onChange={e => setNombreReporte(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>

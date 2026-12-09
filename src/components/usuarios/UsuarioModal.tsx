@@ -6,6 +6,22 @@ import { type UsuarioConRol, type CreateUsuarioData, type UpdateUsuarioData, typ
 import { type ModalMode } from '@/hooks/useUsuarios'
 import { notifyWarning } from '@/lib/toast'
 import { getErrorMessage } from '@/lib/errors'
+import PasswordChecklist from '@/components/auth/PasswordChecklist'
+import { isPasswordValid } from '@/lib/utils/password'
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarDireccion,
+  limpiarDocumento,
+  limpiarInstitucion,
+  limpiarNombre,
+  limpiarPassword,
+  limpiarTelefono,
+  limpiarTextoCorto,
+  validarDatosPersona,
+  validarTextoCorto,
+} from '@/lib/utils/validacion'
 
 import { hoyColegio } from '@/lib/utils/fecha'
 const HOY = hoyColegio()
@@ -168,6 +184,20 @@ export default function UsuarioModal({
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => setForm((prev) => ({ ...prev, [field]: e.target.value }))
 
+  /** Como `set`, pero quita mientras se escribe los caracteres que no van en el campo. */
+  const filtrado = (field: keyof FormState, limpiar: (v: string) => string) => (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const valor = aplicarFiltro(e.currentTarget, limpiar)
+    setForm((prev) => ({ ...prev, [field]: valor }))
+  }
+
+  /** Al cambiar el tipo de documento, el número ya escrito se ajusta (CC/TI solo dígitos). */
+  const cambiarTipoDocumento = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const tipo = e.target.value
+    setForm((prev) => ({ ...prev, tipoDocumento: tipo, numeroDocumento: limpiarDocumento(prev.numeroDocumento, tipo) }))
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
@@ -187,8 +217,37 @@ export default function UsuarioModal({
       notifyWarning('Complete todos los campos obligatorios')
       return
     }
-    if (mode === 'create' && form.password.length < 6) {
-      setFormError('La contraseña debe tener al menos 6 caracteres.')
+    if (mode === 'create' && !isPasswordValid(form.password)) {
+      setFormError('La contraseña debe tener mínimo 8 caracteres, mayúscula, minúscula, número y carácter especial.')
+      return
+    }
+
+    // Caracteres permitidos. Al editar solo se revisa lo que cambió: un dato
+    // antiguo que no cumpla la regla no impide guardar el resto.
+    const isEditing = mode === 'edit' && usuario
+    const siCambio = (valor: string, antes: string | null | undefined) =>
+      isEditing && valor === (antes ?? '') ? undefined : valor
+    const invalido = validarDatosPersona({
+      primerNombre: siCambio(form.primerNombre.trim(), usuario?.primerNombre),
+      segundoNombre: siCambio(form.segundoNombre.trim(), usuario?.segundoNombre),
+      primerApellido: siCambio(form.primerApellido.trim(), usuario?.primerApellido),
+      segundoApellido: siCambio(form.segundoApellido.trim(), usuario?.segundoApellido),
+      // El documento y el correo solo se escriben al crear.
+      ...(isEditing ? {} : {
+        tipoDocumento: form.tipoDocumento,
+        numeroDocumento: form.numeroDocumento.trim(),
+        correo: form.correo.trim(),
+        password: form.password,
+      }),
+      telefono: siCambio(form.telefono.trim(), usuario?.telefono),
+      direccion: siCambio(form.direccion.trim(), usuario?.direccion),
+      institucion: form.idRol === ID_ROL_PROFESOR ? form.institucion.trim() : undefined,
+    })?.motivo ?? (form.idRol === ID_ROL_ADMIN
+      ? validarTextoCorto(form.cargo.trim(), 'El cargo', { obligatorio: false, max: 50 })
+      : null)
+    if (invalido) {
+      setFormError(invalido)
+      notifyWarning(invalido)
       return
     }
 
@@ -295,7 +354,8 @@ export default function UsuarioModal({
             <input
               type="text"
               value={form.primerNombre}
-              onChange={set('primerNombre')}
+              onChange={filtrado('primerNombre', limpiarNombre)}
+              maxLength={LIMITES.nombre}
               className={inputClass}
               placeholder="Juan"
               required
@@ -308,7 +368,8 @@ export default function UsuarioModal({
             <input
               type="text"
               value={form.segundoNombre}
-              onChange={set('segundoNombre')}
+              onChange={filtrado('segundoNombre', limpiarNombre)}
+              maxLength={LIMITES.nombre}
               className={inputClass}
               placeholder="Carlos"
             />
@@ -320,7 +381,8 @@ export default function UsuarioModal({
             <input
               type="text"
               value={form.primerApellido}
-              onChange={set('primerApellido')}
+              onChange={filtrado('primerApellido', limpiarNombre)}
+              maxLength={LIMITES.nombre}
               className={inputClass}
               placeholder="García"
               required
@@ -333,7 +395,8 @@ export default function UsuarioModal({
             <input
               type="text"
               value={form.segundoApellido}
-              onChange={set('segundoApellido')}
+              onChange={filtrado('segundoApellido', limpiarNombre)}
+              maxLength={LIMITES.nombre}
               className={inputClass}
               placeholder="López"
             />
@@ -348,7 +411,7 @@ export default function UsuarioModal({
             </label>
             <select aria-label="Tipo de documento"
               value={form.tipoDocumento}
-              onChange={set('tipoDocumento')}
+              onChange={cambiarTipoDocumento}
               className={isEdit ? lockedSelectClass : selectClass}
               disabled={isEdit}
             >
@@ -364,7 +427,8 @@ export default function UsuarioModal({
             <input
               type="text"
               value={form.numeroDocumento}
-              onChange={set('numeroDocumento')}
+              onChange={filtrado('numeroDocumento', (v) => limpiarDocumento(v, form.tipoDocumento))}
+              maxLength={LIMITES.documento}
               className={isEdit ? lockedInputClass : inputClass}
               placeholder="1234567890"
               required
@@ -403,7 +467,9 @@ export default function UsuarioModal({
               <input
                 type="email"
                 value={form.correo}
-                onChange={set('correo')}
+                onChange={filtrado('correo', limpiarCorreo)}
+                maxLength={LIMITES.correo}
+                aria-label="Correo electrónico"
                 className={inputClass}
                 placeholder="correo@ejemplo.com"
                 required
@@ -416,12 +482,15 @@ export default function UsuarioModal({
               <input
                 type="password"
                 value={form.password}
-                onChange={set('password')}
+                onChange={filtrado('password', limpiarPassword)}
+                maxLength={LIMITES.password}
+                aria-label="Contraseña"
                 className={inputClass}
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
                 autoComplete="new-password"
                 required
               />
+              <PasswordChecklist password={form.password} ocultarSiVacio />
             </div>
           </>
         )}
@@ -435,9 +504,12 @@ export default function UsuarioModal({
             <input
               type="tel"
               value={form.telefono}
-              onChange={set('telefono')}
+              onChange={filtrado('telefono', limpiarTelefono)}
+              maxLength={LIMITES.telefono}
+              inputMode="tel"
+              aria-label="Teléfono"
               className={inputClass}
-              placeholder="300 000 0000"
+              placeholder="3000000000"
             />
           </div>
           <div>
@@ -461,7 +533,9 @@ export default function UsuarioModal({
           <input
             type="text"
             value={form.direccion}
-            onChange={set('direccion')}
+            onChange={filtrado('direccion', limpiarDireccion)}
+            maxLength={LIMITES.direccion}
+            aria-label="Dirección"
             className={inputClass}
             placeholder="Calle 123 # 45-67"
           />
@@ -589,7 +663,9 @@ export default function UsuarioModal({
               <input
                 type="text"
                 value={form.institucion}
-                onChange={(e) => setForm((prev) => ({ ...prev, institucion: e.target.value }))}
+                onChange={filtrado('institucion', limpiarInstitucion)}
+                maxLength={LIMITES.institucion}
+                aria-label="Institución"
                 className={inputClass}
                 placeholder="Universidad / entidad"
                 disabled={!form.especializacion.trim()}
@@ -608,7 +684,9 @@ export default function UsuarioModal({
               <input
                 type="text"
                 value={form.cargo}
-                onChange={(e) => setForm((prev) => ({ ...prev, cargo: e.target.value }))}
+                onChange={filtrado('cargo', (v) => limpiarTextoCorto(v, 50))}
+                maxLength={50}
+                aria-label="Cargo"
                 className={inputClass}
                 placeholder="Coordinador, Rector…"
               />

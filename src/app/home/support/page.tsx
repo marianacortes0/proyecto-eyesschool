@@ -6,6 +6,15 @@ import { useRouter } from "next/navigation";
 
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
+import { TIPOS_AYUDA, validarSolicitudSoporte } from "@/lib/utils/soporte";
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarDocumento,
+  limpiarNombre,
+  limpiarTexto,
+} from "@/lib/utils/validacion";
 
 export default function SupportPage() {
   const router = useRouter();
@@ -36,15 +45,9 @@ export default function SupportPage() {
   }, [showPhone, showEmail]);
 
   const handleSendEmail = async () => {
-    if (
-      !form.name ||
-      !form.lastName ||
-      !form.id ||
-      !form.email ||
-      !form.type ||
-      !form.message
-    ) {
-      alert("Todos los campos son obligatorios");
+    const invalido = validarSolicitudSoporte(form);
+    if (invalido) {
+      alert(invalido);
       return;
     }
 
@@ -219,30 +222,31 @@ export default function SupportPage() {
           <div className="relative bg-white dark:bg-[#141414] text-gray-800 dark:text-white p-8 rounded-2xl shadow-xl w-full max-w-md">
             <h2 className="text-2xl font-bold mb-6">Enviar solicitud</h2>
 
-            <input type="text" placeholder="Nombre" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input type="text" placeholder="Nombre" aria-label="Nombre" maxLength={LIMITES.nombre} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, name: aplicarFiltro(e.currentTarget, limpiarNombre) })} />
 
-            <input type="text" placeholder="Apellidos" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
+            <input type="text" placeholder="Apellidos" aria-label="Apellidos" maxLength={LIMITES.nombre} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, lastName: aplicarFiltro(e.currentTarget, limpiarNombre) })} />
 
-            <input type="text" placeholder="Cédula" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, id: e.target.value })} />
+            <input type="text" inputMode="numeric" placeholder="Cédula" aria-label="Cédula" maxLength={10} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, id: aplicarFiltro(e.currentTarget, (v) => limpiarDocumento(v, "CC")) })} />
 
-            <input type="email" placeholder="Correo" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <input type="email" placeholder="Correo" aria-label="Correo" autoComplete="email" maxLength={LIMITES.correo} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, email: aplicarFiltro(e.currentTarget, limpiarCorreo) })} />
 
             <select className="w-full mb-3 p-2 rounded border bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white dark:border-gray-700"
               onChange={(e) => setForm({ ...form, type: e.target.value })}>
               <option value="" className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Tipo de ayuda</option>
-              <option className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Problemas técnicos de la página</option>
-              <option className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Asesoría para convenio</option>
-              <option className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Problemas al ingresar a su cuenta</option>
-              <option className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Otro</option>
+              {TIPOS_AYUDA.map((t) => (
+                <option key={t} className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">{t}</option>
+              ))}
             </select>
 
             <textarea placeholder="Mensaje" className="w-full mb-4 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
               rows={4}
-              onChange={(e) => setForm({ ...form, message: e.target.value })} />
+              aria-label="Mensaje"
+              maxLength={LIMITES.texto}
+              onChange={(e) => setForm({ ...form, message: aplicarFiltro(e.currentTarget, limpiarTexto) })} />
 
             <div className="flex gap-3">
               <button onClick={handleSendEmail} disabled={loading}

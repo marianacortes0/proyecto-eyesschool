@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   aplicarFiltro,
+  escaparHtml,
+  limpiarAnio,
+  limpiarBusqueda,
+  limpiarCodigo,
   limpiarCorreo,
   limpiarDireccion,
   limpiarDocumento,
@@ -10,15 +14,23 @@ import {
   limpiarNombre,
   limpiarPassword,
   limpiarPasswordLogin,
+  limpiarNota,
   limpiarTelefono,
+  limpiarTexto,
+  limpiarTextoCorto,
   validarCaracteresPassword,
+  validarCodigo,
   validarCorreo,
+  validarDatosPersona,
   validarDireccion,
   validarDocumento,
   validarIdEstudiante,
   validarInstitucion,
   validarNombre,
+  validarNota,
   validarTelefono,
+  validarTexto,
+  validarTextoCorto,
 } from '@/lib/utils/validacion'
 
 // Registro y login · cada campo solo acepta sus caracteres: el formulario los
@@ -216,5 +228,115 @@ describe('validación en el servidor', () => {
     expect(validarIdEstudiante('0')).toMatch(/entero positivo/)
     expect(validarIdEstudiante('1e3')).toMatch(/entero positivo/)
     expect(validarIdEstudiante('-5')).toMatch(/entero positivo/)
+  })
+})
+
+describe('resto de formularios · limpieza', () => {
+  it('texto corto de catálogo (asignatura, salón, curso, reporte)', () => {
+    expect(limpiarTextoCorto('Lab. Informática #2 (A)!$')).toBe('Lab. Informática #2 (A)')
+    expect(limpiarTextoCorto('  Matemáticas   y Física')).toBe('Matemáticas y Física')
+    expect(limpiarTextoCorto('x'.repeat(80), 30)).toHaveLength(30)
+  })
+
+  it('código de materia en mayúsculas', () => {
+    expect(limpiarCodigo('mat 01*')).toBe('MAT01')
+    expect(limpiarCodigo('mat-01_b')).toBe('MAT-01_B')
+  })
+
+  it('texto libre conserva saltos de línea y quita < > y caracteres de control', () => {
+    expect(limpiarTexto('Llegó tarde\r\n<b>sin</b> uniforme\u0007')).toBe('Llegó tarde\nbsin/b uniforme')
+    expect(limpiarTexto('Nota: 4,5 ¡bien! (revisar) @mamá')).toBe('Nota: 4,5 ¡bien! (revisar) @mamá')
+    expect(limpiarTexto('a'.repeat(1200))).toHaveLength(1000)
+  })
+
+  it('buscador', () => {
+    expect(limpiarBusqueda('  luz@colegio.edu <script>')).toBe('luz@colegio.edu script')
+    expect(limpiarBusqueda('EST-001 Pérez')).toBe('EST-001 Pérez')
+  })
+
+  it.each([
+    ['4.5', '4.5'],
+    ['4,5', '4.5'],
+    ['4.57', '4.5'],
+    ['45', '4'],
+    ['5.5', '5.0'],
+    ['5.0', '5.0'],
+    ['7', ''],
+    ['.5', '0.5'],
+    ['4.', '4.'],
+    ['abc', ''],
+  ])('nota %j → %j', (entrada, salida) => {
+    expect(limpiarNota(entrada)).toBe(salida)
+  })
+
+  it('año', () => {
+    expect(limpiarAnio('20a26x7')).toBe('2026')
+  })
+})
+
+describe('resto de formularios · validación', () => {
+  it('texto corto', () => {
+    expect(validarTextoCorto('Matemáticas', 'El nombre')).toBeNull()
+    expect(validarTextoCorto('', 'El nombre')).toMatch(/obligatorio/)
+    expect(validarTextoCorto('', 'El cargo', { obligatorio: false })).toBeNull()
+    expect(validarTextoCorto('x'.repeat(31), 'El curso', { max: 30 })).toMatch(/no puede pasar de 30/)
+    expect(validarTextoCorto('Mate<script>', 'El nombre')).toMatch(/solo puede tener/)
+  })
+
+  it('código', () => {
+    expect(validarCodigo('MAT-01')).toBeNull()
+    expect(validarCodigo('')).toMatch(/obligatorio/)
+    expect(validarCodigo('mat 01')).toMatch(/mayúsculas/)
+  })
+
+  it('texto libre', () => {
+    expect(validarTexto('', 'La observación')).toBeNull()
+    expect(validarTexto('   ', 'La descripción', { obligatorio: true })).toMatch(/obligatorio/)
+    expect(validarTexto('Todo bien', 'La descripción', { obligatorio: true })).toBeNull()
+    expect(validarTexto('<img src=x>', 'La descripción')).toMatch(/< >/)
+    expect(validarTexto('x'.repeat(1001), 'La descripción')).toMatch(/no puede pasar de 1000/)
+  })
+
+  it.each([
+    ['4.5', true],
+    ['0', true],
+    ['5.0', true],
+    ['5.1', false],
+    ['4.55', false],
+    ['10', false],
+    ['', false],
+  ])('nota %j válida: %s', (nota, valida) => {
+    expect(validarNota(nota) === null).toBe(valida)
+  })
+
+  it('escaparHtml neutraliza etiquetas y comillas', () => {
+    expect(escaparHtml(`<script>alert("x")</script> & 'y'`)).toBe(
+      '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;y&#39;',
+    )
+  })
+
+  it('el pasaporte de la gestión de usuarios (PAS) es alfanumérico', () => {
+    expect(validarDocumento('PAS', 'AB12345')).toBeNull()
+    expect(limpiarDocumento('ab-123.45', 'PAS')).toBe('AB12345')
+  })
+
+  describe('validarDatosPersona', () => {
+    it('sin errores devuelve null y no revisa lo que no viene', () => {
+      expect(validarDatosPersona({ primerNombre: 'Ana', telefono: undefined })).toBeNull()
+      expect(validarDatosPersona({})).toBeNull()
+    })
+
+    it.each([
+      [{ primerNombre: 'Ana1' }, 'primerNombre'],
+      [{ segundoApellido: 'Ló<pez' }, 'segundoApellido'],
+      [{ tipoDocumento: 'CC', numeroDocumento: '12a' }, 'numeroDocumento'],
+      [{ correo: 'ana@' }, 'correo'],
+      [{ password: 'Clave 2026#' }, 'password'],
+      [{ telefono: '300 123' }, 'telefono'],
+      [{ direccion: 'Calle <1>' }, 'direccion'],
+      [{ institucion: 'U<b>' }, 'institucion'],
+    ])('%j señala %s', (datos, campo) => {
+      expect(validarDatosPersona(datos)?.campo).toBe(campo)
+    })
   })
 })

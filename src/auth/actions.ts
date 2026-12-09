@@ -141,6 +141,7 @@ export async function logout() {
 export async function forgotPassword(prevState: unknown, formData: FormData) {
   const email = (formData.get('email') as string)?.trim().toLowerCase()
   if (!email) return { error: 'Por favor, ingresa tu correo electrónico.' }
+  if (validarCorreo(email)) return { error: 'Ingresa un correo válido (ej. nombre@colegio.edu.co).' }
 
   // El backend nunca revela si el correo existe; si existe, envía el enlace por correo.
   // Ignoramos errores de red para no filtrar información ni romper el mensaje neutro.
@@ -171,6 +172,8 @@ export async function resetPassword(prevState: unknown, formData: FormData) {
     const faltan = PASSWORD_RULE_LABELS.filter(({ key }) => !passwordChecks(password)[key]).map(({ label }) => label.toLowerCase())
     return { error: `La contraseña no cumple la política: falta ${faltan.join(', ')}.` }
   }
+  const caracteresInvalidos = validarCaracteresPassword(password)
+  if (caracteresInvalidos) return { error: caracteresInvalidos }
   if (password !== confirmPassword) return { error: 'Las contraseñas no coinciden.' }
 
   const res = await fetch(`${API}/auth/reset-password`, {

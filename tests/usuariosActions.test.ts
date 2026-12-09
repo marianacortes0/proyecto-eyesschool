@@ -16,7 +16,7 @@ const DATOS = {
   primerNombre: 'Ana',
   primerApellido: 'Mora',
   tipoDocumento: 'CC' as const,
-  numeroDocumento: '1001',
+  numeroDocumento: '1001234',
   idRol: 3,
 }
 
@@ -52,5 +52,23 @@ describe('usuarios · el motivo de la API llega como valor (DEF-WEB-10)', () => 
     vi.stubGlobal('fetch', vi.fn(async () => json(200, { id_usuario: 9 })))
 
     expect(await updateUsuarioAction(7, { primerNombre: 'Ana' })).toEqual({})
+  })
+})
+
+describe('createUsuarioConAuth · caracteres permitidos', () => {
+  it.each([
+    [{ primerNombre: 'Ana3' }, /letras/],
+    [{ numeroDocumento: '10.012.345' }, /dígitos/],
+    [{ correo: 'ana@colegio' }, /correo válido/],
+    [{ telefono: '300-abc' }, /teléfono/],
+    [{ password: 'corta' }, /mínimo 8 caracteres/],
+  ])('%j se rechaza sin llamar a la API', async (cambio, motivo) => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const r = await createUsuarioConAuth({ ...DATOS, ...cambio })
+
+    expect(r.error).toMatch(motivo)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

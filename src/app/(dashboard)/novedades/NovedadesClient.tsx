@@ -10,6 +10,7 @@ import Pagination from '@/components/ui/Pagination'
 import { usePagination } from '@/hooks/usePagination'
 import ErrorCarga from '@/components/ui/ErrorCarga'
 import { porTexto } from '@/lib/utils/orden'
+import { LIMITES, aplicarFiltro, limpiarBusqueda, limpiarTexto, validarTexto } from '@/lib/utils/validacion'
 
 // El backend usa Bajo/Medio/Alto/Crítico; se mapean también las variantes
 // Alta/Media/Baja por compatibilidad.
@@ -72,8 +73,10 @@ export default function NovedadesClient({ role, registradoPor, initialData }: Pr
         <input
           type="text"
           placeholder="Buscar estudiante o descripción..."
+          aria-label="Buscar novedades"
+          maxLength={LIMITES.busqueda}
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          onChange={e => setSearchQuery(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
           className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
         <select aria-label="Estado"
@@ -231,6 +234,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
   const [estado, setEstado] = useState(novedad?.estado ?? 'Pendiente')
   const [accionTomada, setAccionTomada] = useState(novedad?.accionTomada ?? '')
   const [fechaResolucion, setFechaResolucion] = useState(novedad?.fechaResolucion?.slice(0, 10) ?? '')
+  const [formError, setFormError] = useState<string | null>(null)
 
   // Cascade: Jornada → Grado → Curso → Estudiante
   const [jornada, setJornada] = useState('')
@@ -262,6 +266,11 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido =
+      validarTexto(descripcion, 'La descripción', { obligatorio: true }) ??
+      (estado === 'Completado' ? validarTexto(accionTomada, 'La acción tomada', { obligatorio: true }) : null)
+    setFormError(invalido)
+    if (invalido) return
     if (mode === 'create') {
       onCreate({ descripcion, idEstudiante: Number(idEstudiante), idTipoNovedad: Number(idTipoNovedad) })
     } else if (novedad) {
@@ -377,8 +386,10 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
             <textarea
               required
               rows={3}
+              aria-label="Descripción"
+              maxLength={LIMITES.texto}
               value={descripcion}
-              onChange={e => setDescripcion(e.target.value)}
+              onChange={e => setDescripcion(aplicarFiltro(e.currentTarget, limpiarTexto))}
               className={`${SEL_CLASS} resize-none`}
             />
           </div>
@@ -403,8 +414,10 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
                 <textarea
                   required
                   rows={2}
+                  aria-label="Acción tomada"
+                  maxLength={LIMITES.texto}
                   value={accionTomada}
-                  onChange={e => setAccionTomada(e.target.value)}
+                  onChange={e => setAccionTomada(aplicarFiltro(e.currentTarget, limpiarTexto))}
                   className={`${SEL_CLASS} resize-none`}
                 />
               </div>
@@ -420,6 +433,8 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
               </div>
             </>
           )}
+
+          {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
 
           <div className="flex justify-end gap-3 pt-2">
             <button

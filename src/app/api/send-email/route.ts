@@ -1,4 +1,6 @@
 import { Resend } from "resend";
+import { validarSolicitudSoporte } from "@/lib/utils/soporte";
+import { escaparHtml } from "@/lib/utils/validacion";
 
 
 export async function POST(req: Request) {
@@ -6,15 +8,16 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    const { name, lastName, id, email, type, message } = body;
-
-    // ✅ Validación básica
-    if (!name || !lastName || !id || !email || !type || !message) {
-      return Response.json(
-        { success: false, error: "Todos los campos son obligatorios" },
-        { status: 400 }
-      );
+    // Se valida de nuevo aquí: la ruta es pública y se puede llamar sin el formulario.
+    const invalido = validarSolicitudSoporte(body ?? {});
+    if (invalido) {
+      return Response.json({ success: false, error: invalido }, { status: 400 });
     }
+
+    // Todo lo que escribió la persona va escapado: el cuerpo del correo es HTML.
+    const [name, lastName, id, email, type, message] = [
+      body.name, body.lastName, body.id, body.email, body.type, body.message,
+    ].map((v: string) => escaparHtml(v.trim()));
 
     const data = await resend.emails.send({
       from: "Soporte EyeSchool <onboarding@resend.dev>",
@@ -31,7 +34,7 @@ export async function POST(req: Request) {
         <hr/>
 
         <p><strong>Mensaje:</strong></p>
-        <p>${message}</p>
+        <p style="white-space:pre-wrap">${message}</p>
       `,
     });
 

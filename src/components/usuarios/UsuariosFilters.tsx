@@ -1,5 +1,7 @@
 'use client'
 
+import { LIMITES, aplicarFiltro, limpiarBusqueda } from '@/lib/utils/validacion'
+
 interface UsuariosFiltersProps {
   searchQuery: string
   filterRol: number | null
@@ -53,8 +55,9 @@ export default function UsuariosFilters({
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 !text-lg">search</span>
           <input
             type="text"
+            maxLength={LIMITES.busqueda}
             value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
+            onChange={(e) => onSearchChange(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
             placeholder="Buscar por nombre, correo o documento..."
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1a1a1a] text-slate-800 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
           />

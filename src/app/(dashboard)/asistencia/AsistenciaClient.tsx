@@ -9,6 +9,7 @@ import Pagination from '@/components/ui/Pagination'
 import { usePagination } from '@/hooks/usePagination'
 import { notifySuccess } from '@/lib/toast'
 import ErrorCarga from '@/components/ui/ErrorCarga'
+import { LIMITES, aplicarFiltro, limpiarBusqueda } from '@/lib/utils/validacion'
 
 type Props = {
   role: Role
@@ -75,8 +76,10 @@ export default function AsistenciaClient({ role, idUsuarioRegistrador, idEstudia
           <input
             type="search"
             placeholder="Buscar por nombre o código..."
+            aria-label="Buscar asistencia"
+            maxLength={LIMITES.busqueda}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => setSearchQuery(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
             className="flex-1 min-w-48 px-4 py-2 rounded-xl border border-white/40 dark:border-white/10 bg-white/80 dark:bg-white/5 text-slate-800 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
           />
         )}
