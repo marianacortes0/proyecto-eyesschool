@@ -4,7 +4,9 @@ import { useState, useEffect } from 'react'
 import { type CodigoQRConEstudiante, type EstudianteQR, type TipoQR } from '@/services/qr/qrService'
 import { type ModalMode } from '@/hooks/useQR'
 import { type CreateCodigoQRData, type UpdateCodigoQRData } from '@/services/qr/qrService'
+import { getErrorMessage } from '@/lib/errors'
 
+import { hoyColegio } from '@/lib/utils/fecha'
 type Props = {
   mode: ModalMode
   codigo: CodigoQRConEstudiante | null
@@ -37,6 +39,7 @@ export default function QRCodigoModal({
 
   useEffect(() => {
     if (mode === 'edit' && codigo) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el formulario con el código que se abre en el modal
       setIdEstudiante(codigo.idEstudiante)
       setTipo(codigo.tipo)
       setFechaVencimiento(codigo.fechaVencimiento ?? '')
@@ -69,7 +72,7 @@ export default function QRCodigoModal({
         })
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al guardar')
+      setError(getErrorMessage(err, 'Error al guardar'))
     }
   }
 
@@ -83,9 +86,9 @@ export default function QRCodigoModal({
           </h2>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-white text-xl leading-none"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-white leading-none inline-flex"
           >
-            ✕
+            <span className="material-symbols-outlined !text-xl">close</span>
           </button>
         </div>
 
@@ -131,8 +134,8 @@ export default function QRCodigoModal({
                       : 'border-slate-200 dark:border-white/10 text-slate-600 dark:text-gray-400 hover:border-blue-300'
                   }`}
                 >
-                  <span className="text-lg">
-                    {t.value === 'ingreso' ? '🚪' : t.value === 'salida' ? '🏃' : '↕️'}
+                  <span className="material-symbols-outlined !text-xl">
+                    {t.value === 'ingreso' ? 'login' : t.value === 'salida' ? 'logout' : 'swap_vert'}
                   </span>
                   <span className="text-xs font-semibold leading-tight">{t.label}</span>
                 </button>
@@ -152,7 +155,7 @@ export default function QRCodigoModal({
               type="date"
               value={fechaVencimiento}
               onChange={(e) => setFechaVencimiento(e.target.value)}
-              min={new Date().toISOString().split('T')[0]}
+              min={hoyColegio()}
               className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
             {fechaVencimiento && (

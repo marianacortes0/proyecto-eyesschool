@@ -10,14 +10,28 @@
  * the generator left in place, so the rendered output matches the design 1:1.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { login } from "@/auth/actions";
+import { notifySuccess, notifyInfo } from "@/lib/toast";
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarPasswordLogin,
+  validarCorreo,
+} from "@/lib/utils/validacion";
 import { LANDING_MARKUP } from "./eyeschoolMarkup";
+import SignupModal from "./SignupModal";
+
+/** Tope de espera del inicio de sesión en el navegador (DEF-WEB-07). */
+const LOGIN_TOPE_MS = 60_000;
 
 type LandingHandlers = {
   onLogin: (correo: string, password: string) => Promise<{ error?: string } | void>;
   navigate: (path: string) => void;
+  onSignup: () => void;
+  onReady?: (api: { openLogin: () => void; closeLogin: () => void }) => void;
 };
 
 const KEYFRAMES = `
@@ -238,6 +252,41 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
     setTimeout(() => updateVideos(), 900);
   };
 
+  // ---- plataforma carousel (feature cards) ------------------------------
+  let platTimer: ReturnType<typeof setInterval> | null = null;
+
+  const setupPlataforma = () => {
+    const track = q("[data-plat-track]");
+    const dotWrap = q("[data-plat-dots]");
+    if (!track) return;
+    const slides = 2;
+    const dots = dotWrap
+      ? (Array.prototype.slice.call(dotWrap.querySelectorAll("span")) as AnyEl[])
+      : [];
+    let idx = 0;
+    const show = (i: number) => {
+      track.style.transition = "transform .6s cubic-bezier(.4,0,.2,1)";
+      track.style.transform = "translateX(-" + i * 50 + "%)";
+      dots.forEach((d, k) => {
+        const active = k === i;
+        d.style.opacity = active ? "1" : ".35";
+        d.style.width = active ? "22px" : "8px";
+        d.style.borderRadius = active ? "4px" : "50%";
+      });
+    };
+    show(0);
+    dots.forEach((d, k) =>
+      on(d, "click", () => {
+        idx = k;
+        show(idx);
+      })
+    );
+    platTimer = setInterval(() => {
+      idx = (idx + 1) % slides;
+      show(idx);
+    }, 5200);
+  };
+
   // ---- reseñas rotation -------------------------------------------------
   let reviewTimer: ReturnType<typeof setInterval> | null = null;
   let sopPanel: HTMLElement | null = null;
@@ -354,7 +403,12 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
     on(sec.querySelector("[data-ben-close]"), "click", () => (state.benOpen = false));
 
     ben2Panel = sec.querySelector("[data-ben2-panel]");
-    on(sec.querySelector("[data-ben2-open]"), "click", () => (state.ben2Open = true));
+    on(sec.querySelector("[data-ben2-open]"), "click", () => {
+      state.ben2Open = true;
+      // DEF-WEB-06: el reproductor de YouTube se carga al abrir su panel, no con la portada.
+      const yt = sec.querySelector("iframe[data-src]") as HTMLIFrameElement | null;
+      if (yt && !yt.getAttribute("src")) yt.src = yt.dataset.src ?? "";
+    });
     on(sec.querySelector("[data-ben2-close]"), "click", () => (state.ben2Open = false));
 
     cardOverlay = sec.querySelector("[data-card-overlay]");
@@ -382,14 +436,32 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
 
     // El registro inline no captura documento/rol que el backend exige →
     // "Regístrate" lleva a la página de registro real.
-    on(loginCard?.querySelector("[data-go-signup]") ?? null, "click", () =>
-      handlers.navigate("/register")
+    on(loginCard?.querySelector("[data-go-signup]") ?? null, "click", () => {
+      state.loginOpen = false;
+      handlers.onSignup();
+    });
+    on(loginCard?.querySelector("[data-go-login]") ?? null, "click", () =>
+      handlers.navigate("/?login=1")
     );
 
     if (!loginView) return;
     const emailInput = loginView.querySelector('input[type="email"]') as HTMLInputElement | null;
     const passInput = loginView.querySelector('input[type="password"]') as HTMLInputElement | null;
     const submitBtn = loginView.querySelector("button") as HTMLButtonElement | null;
+
+    // El markup viene del diseño tal cual: los límites y filtros se añaden aquí.
+    if (emailInput) {
+      emailInput.maxLength = LIMITES.correo;
+      emailInput.autocomplete = "email";
+      emailInput.setAttribute("aria-label", "Correo");
+      on(emailInput, "input", () => aplicarFiltro(emailInput, limpiarCorreo));
+    }
+    if (passInput) {
+      passInput.maxLength = LIMITES.passwordLogin;
+      passInput.autocomplete = "current-password";
+      passInput.setAttribute("aria-label", "Contraseña");
+      on(passInput, "input", () => aplicarFiltro(passInput, limpiarPasswordLogin));
+    }
 
     // Mensaje de error bajo el formulario
     const errEl = document.createElement("p");
@@ -412,6 +484,10 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
         errEl.textContent = "Ingresa tu correo y contraseña.";
         return;
       }
+      if (validarCorreo(correo)) {
+        errEl.textContent = "Ingresa un correo válido (ej. nombre@colegio.edu.co).";
+        return;
+      }
       busy = true;
       errEl.textContent = "";
       const original = submitBtn.textContent;
@@ -419,7 +495,18 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
       submitBtn.style.opacity = "0.7";
       submitBtn.style.pointerEvents = "none";
       try {
-        const res = await handlers.onLogin(correo, password);
+        // DEF-WEB-07: sin tope, si el servidor no respondía el botón quedaba en
+        // «ENTRANDO…» indefinidamente. Si llega después, la redirección sigue igual.
+        let tope: ReturnType<typeof setTimeout> | undefined;
+        const res = await Promise.race([
+          handlers.onLogin(correo, password),
+          new Promise<{ error: string }>((resolver) => {
+            tope = setTimeout(
+              () => resolver({ error: "El inicio de sesión está tardando demasiado. Intenta de nuevo." }),
+              LOGIN_TOPE_MS
+            );
+          }),
+        ]).finally(() => clearTimeout(tope));
         // En éxito, el server action redirige; aquí solo manejamos el error.
         if (res && res.error) errEl.textContent = res.error;
       } catch {
@@ -437,6 +524,11 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
     };
     if (emailInput) on(emailInput, "keydown", onEnter);
     if (passInput) on(passInput, "keydown", onEnter);
+
+    // El formulario ya responde: antes de esto el HTML del servidor se ve listo,
+    // pero un clic en «ENTRAR» no hace nada. Las pruebas E2E esperan esta marca.
+    loginView.dataset.listo = "true";
+    cleanups.push(() => delete loginView.dataset.listo);
   };
 
   // ---- floating dust motes ---------------------------------------------
@@ -705,12 +797,45 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
   applyScene();
   on(window, "resize", applyScene);
   setupVideo();
+  setupPlataforma();
   setupReviews();
   setupNosotros();
   boot();
 
+  // Expone control del overlay de login a React (para el modal de registro).
+  handlers.onReady?.({
+    openLogin: actions.openLogin,
+    closeLogin: () => {
+      state.loginOpen = false;
+    },
+  });
+
+  // Abre el modal de login al llegar con ?login=1 (redirecciones de auth y botón "Entrar").
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("login") === "1") {
+      actions.openLogin();
+    }
+    const registered = params.get("registered");
+    if (registered) {
+      const rol = params.get("rol") ?? "usuario";
+      if (registered === "pending") {
+        notifyInfo(`Solicitud de registro enviada como ${rol}. Espere la aprobación del administrador.`);
+      } else if (registered === "true") {
+        notifySuccess(`Usuario registrado exitosamente como ${rol}`);
+      }
+      // Limpia los parámetros para no repetir el toast al refrescar.
+      try {
+        window.history.replaceState({}, "", window.location.pathname);
+      } catch { /* noop */ }
+    }
+  } catch {
+    /* noop */
+  }
+
   return () => {
     if (raf) cancelAnimationFrame(raf);
+    if (platTimer) clearInterval(platTimer);
     if (reviewTimer) clearInterval(reviewTimer);
     if (sopTimer) clearInterval(sopTimer);
     cleanups.forEach((fn) => fn());
@@ -720,6 +845,8 @@ function createEngine(root: HTMLElement, handlers: LandingHandlers) {
 export default function EyeSchoolLanding() {
   const hostRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const [signupOpen, setSignupOpen] = useState(false);
+  const openLoginRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const host = hostRef.current;
@@ -733,6 +860,10 @@ export default function EyeSchoolLanding() {
         return await login(undefined, fd);
       },
       navigate: (path) => router.push(path),
+      onSignup: () => setSignupOpen(true),
+      onReady: ({ openLogin }) => {
+        openLoginRef.current = openLogin;
+      },
     };
     const destroy = createEngine(host, handlers);
     return destroy;
@@ -745,6 +876,14 @@ export default function EyeSchoolLanding() {
         ref={hostRef}
         className="eyeschool-root"
         dangerouslySetInnerHTML={{ __html: LANDING_MARKUP }}
+      />
+      <SignupModal
+        open={signupOpen}
+        onClose={() => setSignupOpen(false)}
+        onSwitchToLogin={() => {
+          setSignupOpen(false);
+          openLoginRef.current();
+        }}
       />
     </>
   );

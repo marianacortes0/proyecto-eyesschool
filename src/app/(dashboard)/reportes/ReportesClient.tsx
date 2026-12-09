@@ -5,10 +5,21 @@ import { useReportes } from '@/hooks/useReportes'
 import {
   TIPOS_REPORTE,
   ESTADOS_REPORTE,
+  FORMATOS_REPORTE,
   uploadArchivoReporte,
+  validarArchivoReporte,
+  downloadReporteArchivo,
+  fileUrl,
   type Reporte,
 } from '@/services/reportes/reportesService'
 import { can, type Role } from '@/lib/utils/permissions'
+import { notifySuccess, notifyError, notifyWarning } from '@/lib/toast'
+import { getErrorMessage } from '@/lib/errors'
+import Pagination from '@/components/ui/Pagination'
+import { usePagination } from '@/hooks/usePagination'
+import { hoyColegio } from '@/lib/utils/fecha'
+import ErrorCarga from '@/components/ui/ErrorCarga'
+import { LIMITES, aplicarFiltro, limpiarBusqueda, limpiarTextoCorto, validarTextoCorto } from '@/lib/utils/validacion'
 
 const ESTADO_STYLE: Record<string, string> = {
   Pendiente:   'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300',
@@ -26,30 +37,32 @@ const TIPO_STYLE: Record<string, string> = {
 }
 
 const TIPO_ICON: Record<string, string> = {
-  Academico:     '📝',
-  Disciplinario: '⚠️',
-  Medico:        '🏥',
-  Asistencia:    '📋',
-  Estadistico:   '📊',
+  Academico:     'edit_note',
+  Disciplinario: 'warning',
+  Medico:        'local_hospital',
+  Asistencia:    'fact_check',
+  Estadistico:   'bar_chart',
 }
 
-interface Props { role: Role; idAdministrador: number }
+interface Props { role: Role; idAdministrador: number; initialReportes?: Reporte[] }
 
-export default function ReportesClient({ role, idAdministrador }: Props) {
+export default function ReportesClient({ role, idAdministrador, initialReportes }: Props) {
   const {
-    reportes, allReportes, totalCount, loading, saving, error,
+    reportes, allReportes, totalCount, loading, saving, error, reintentar,
     filterTipo, setFilterTipo,
     filterEstado, setFilterEstado,
     searchQuery, setSearchQuery,
     modalMode, selected,
     openCreate, openEdit, closeModal,
     handleCreate, handleUpdate, handleDelete,
-  } = useReportes(idAdministrador)
+  } = useReportes(idAdministrador, initialReportes)
 
   const canCreate = can(role, 'create', 'reportes')
   const canUpdate = can(role, 'update', 'reportes')
   const canDelete = can(role, 'delete', 'reportes')
   const canDownload = can(role, 'download', 'reportes')
+
+  const { page, setPage, totalPages, pageItems, total, from, to } = usePagination(reportes)
 
   // Contadores por estado
   const countByEstado = (estado: string) =>
@@ -63,7 +76,7 @@ export default function ReportesClient({ role, idAdministrador }: Props) {
         <div>
           <h1 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight">Reportes</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {totalCount} reporte{totalCount !== 1 ? 's' : ''} en total
+            {error ? '— reportes en total' : `${totalCount} reporte${totalCount !== 1 ? 's' : ''} en total`}
           </p>
         </div>
         {canCreate && (
@@ -101,11 +114,13 @@ export default function ReportesClient({ role, idAdministrador }: Props) {
         <input
           type="text"
           placeholder="Buscar por nombre..."
+          aria-label="Buscar reportes"
+          maxLength={LIMITES.busqueda}
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          onChange={e => setSearchQuery(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
           className="flex-1 min-w-[200px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
-        <select
+        <select aria-label="Tipo"
           value={filterTipo}
           onChange={e => setFilterTipo(e.target.value)}
           className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -113,7 +128,7 @@ export default function ReportesClient({ role, idAdministrador }: Props) {
           <option value="">Todos los tipos</option>
           {TIPOS_REPORTE.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select
+        <select aria-label="Estado"
           value={filterEstado}
           onChange={e => setFilterEstado(e.target.value)}
           className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -123,14 +138,10 @@ export default function ReportesClient({ role, idAdministrador }: Props) {
         </select>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 text-sm">
-          {error}
-        </div>
-      )}
+      {error && <ErrorCarga mensaje={error} onReintentar={reintentar} />}
 
       {/* ── Lista de reportes ────────────────────────────────────────────────── */}
-      {loading ? (
+      {error ? null : loading ? (
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="h-20 rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse" />
@@ -141,19 +152,30 @@ export default function ReportesClient({ role, idAdministrador }: Props) {
           No hay reportes que coincidan con los filtros.
         </div>
       ) : (
-        <div className="space-y-3">
-          {reportes.map(r => (
-            <ReporteCard
-              key={r.idReporte}
-              reporte={r}
-              canUpdate={canUpdate}
-              canDelete={canDelete}
-              canDownload={canDownload}
-              onEdit={openEdit}
-              onDelete={handleDelete}
-            />
-          ))}
-        </div>
+        <>
+          <div className="space-y-3">
+            {pageItems.map(r => (
+              <ReporteCard
+                key={r.idReporte}
+                reporte={r}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
+                canDownload={canDownload}
+                onEdit={openEdit}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            from={from}
+            to={to}
+            onPageChange={setPage}
+            itemLabel="reportes"
+          />
+        </>
       )}
 
       {/* ── Modal ────────────────────────────────────────────────────────────── */}
@@ -187,8 +209,8 @@ function ReporteCard({ reporte: r, canUpdate, canDelete, canDownload, onEdit, on
     <div className="bg-white dark:bg-white/5 rounded-2xl border border-slate-100 dark:border-white/10 px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:shadow-md transition-all">
 
       {/* Ícono tipo */}
-      <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center text-2xl">
-        {TIPO_ICON[r.tipoReporte] ?? '📄'}
+      <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/10 flex items-center justify-center text-primary">
+        <span className="material-symbols-outlined fill !text-2xl">{TIPO_ICON[r.tipoReporte] ?? 'description'}</span>
       </div>
 
       {/* Info */}
@@ -221,15 +243,30 @@ function ReporteCard({ reporte: r, canUpdate, canDelete, canDownload, onEdit, on
 
       {/* Acciones */}
       <div className="flex items-center gap-2 flex-shrink-0">
-        {canDownload && r.archivoGenerado && (
+        {r.archivoGenerado && (
           <a
-            href={r.archivoGenerado}
+            href={fileUrl(r.archivoGenerado)}
             target="_blank"
             rel="noopener noreferrer"
+            className="px-3 py-2 rounded-xl bg-blue-100 dark:bg-blue-500/20 hover:bg-blue-200 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 text-xs font-semibold transition-colors"
+          >
+            Ver
+          </a>
+        )}
+        {canDownload && r.archivoGenerado && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await downloadReporteArchivo(r.idReporte, r.nombreReporte)
+              } catch (e) {
+                notifyError(getErrorMessage(e, 'Error al descargar el archivo'))
+              }
+            }}
             className="px-3 py-2 rounded-xl bg-green-100 dark:bg-green-500/20 hover:bg-green-200 dark:hover:bg-green-500/30 text-green-700 dark:text-green-300 text-xs font-semibold transition-colors"
           >
             Descargar
-          </a>
+          </button>
         )}
         {canUpdate && (
           <button
@@ -264,7 +301,7 @@ interface ModalProps {
 }
 
 function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: ModalProps) {
-  const hoy = new Date().toISOString().slice(0, 10)
+  const hoy = hoyColegio()
 
   const [nombreReporte, setNombreReporte] = useState(reporte?.nombreReporte ?? '')
   const [tipoReporte, setTipoReporte] = useState(reporte?.tipoReporte ?? 'Academico')
@@ -274,20 +311,34 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
   const [archivoUrl, setArchivoUrl] = useState<string | null>(reporte?.archivoGenerado ?? null)
   const [archivoNombre, setArchivoNombre] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [formError, setFormError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file) return
+    if (!file) {
+      notifyWarning('Seleccione un archivo para subir')
+      return
+    }
+    const check = validarArchivoReporte(file)
+    if (!check.ok) {
+      setFormError(check.motivo)
+      notifyError(check.motivo)
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
     setUploading(true)
+    setProgress(0)
     setFormError(null)
     try {
-      const url = await uploadArchivoReporte(file)
+      const url = await uploadArchivoReporte(file, setProgress)
       setArchivoUrl(url)
       setArchivoNombre(file.name)
-    } catch (err: any) {
-      setFormError(err.message ?? 'Error al subir archivo')
+      notifySuccess('Archivo subido exitosamente')
+    } catch (err) {
+      setFormError(getErrorMessage(err, 'Error al subir el archivo'))
+      notifyError('Error al subir el archivo')
     } finally {
       setUploading(false)
     }
@@ -296,6 +347,11 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
+    const nombreInvalido = validarTextoCorto(nombreReporte.trim(), 'El nombre del reporte')
+    if (nombreInvalido) {
+      setFormError(nombreInvalido)
+      return
+    }
     if (fechaFin < fechaInicio) {
       setFormError('La fecha de fin debe ser mayor o igual a la de inicio.')
       return
@@ -334,8 +390,10 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
               type="text"
               required
               placeholder="Ej: Asistencia Primer Trimestre 2026"
+              aria-label="Nombre del reporte"
+              maxLength={LIMITES.textoCorto}
               value={nombreReporte}
-              onChange={e => setNombreReporte(e.target.value)}
+              onChange={e => setNombreReporte(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
@@ -343,7 +401,7 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Tipo</label>
-              <select
+              <select aria-label="Tipo"
                 value={tipoReporte}
                 onChange={e => setTipoReporte(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -354,7 +412,7 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
             {mode === 'edit' && (
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Estado</label>
-                <select
+                <select aria-label="Estado"
                   value={estado}
                   onChange={e => setEstado(e.target.value)}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -393,7 +451,13 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
               Archivo generado <span className="font-normal text-slate-400">(opcional)</span>
             </label>
-            <input ref={fileRef} type="file" className="hidden" onChange={handleFileChange} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept={FORMATOS_REPORTE.join(',')}
+              className="hidden"
+              onChange={handleFileChange}
+            />
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -417,13 +481,33 @@ function ReporteModal({ mode, reporte, saving, onClose, onCreate, onUpdate }: Mo
                 </>
               )}
             </button>
-            {archivoUrl && (
+            {/* Barra de progreso de carga */}
+            {uploading && (
+              <div className="mt-2">
+                <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+                  <span>Subiendo archivo…</span>
+                  <span>{progress}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all duration-150"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              Formatos: {FORMATOS_REPORTE.join(', ')} · Máx. 10 MB
+            </p>
+
+            {archivoUrl && !uploading && (
               <div className="mt-2 flex items-center gap-2">
                 <svg className="w-4 h-4 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
                 <a
-                  href={archivoUrl}
+                  href={fileUrl(archivoUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs text-primary dark:text-blue-400 hover:underline truncate"

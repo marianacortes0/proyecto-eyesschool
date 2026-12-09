@@ -1,11 +1,24 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useEffect, useState } from 'react'
 import { resetPassword } from '@/auth/actions'
 import Link from 'next/link'
+import PasswordChecklist from '@/components/auth/PasswordChecklist'
+import { isPasswordValid } from '@/lib/utils/password'
+import { LIMITES, aplicarFiltro, limpiarPassword } from '@/lib/utils/validacion'
 
 export default function ResetPasswordPage() {
   const [state, formAction, pending] = useActionState(resetPassword, null)
+  const [token, setToken] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const puedeEnviar = isPasswordValid(password) && password === confirm
+
+  // El token llega como ?token=... en el enlace del correo.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el token llega en la URL y solo se puede leer en el navegador tras montar
+    setToken(new URLSearchParams(window.location.search).get('token') ?? '')
+  }, [])
 
   return (
     <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-slate-50 dark:bg-black">
@@ -37,12 +50,20 @@ export default function ResetPasswordPage() {
                   </svg>
                   <span>{state.success}</span>
                 </div>
-                <Link href="/login" className="text-center text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                <Link href="/?login=1" className="text-center text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline">
                   Ir al login →
                 </Link>
               </div>
             ) : (
               <form action={formAction} className="flex flex-col gap-4">
+                <input type="hidden" name="token" value={token} readOnly />
+
+                {!token && (
+                  <div className="p-2 bg-amber-50/80 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 text-[10px] font-medium rounded-xl border border-amber-200 dark:border-amber-800/50">
+                    No se detectó un enlace válido. Solicita uno nuevo desde &quot;¿Olvidaste tu contraseña?&quot;.
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-1 group">
                   <label htmlFor="password" className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 ml-1">
                     Nueva Contraseña
@@ -55,10 +76,16 @@ export default function ResetPasswordPage() {
                       required
                       minLength={8}
                       placeholder="Mínimo 8 caracteres"
+                      maxLength={LIMITES.password}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(aplicarFiltro(e.currentTarget, limpiarPassword))}
                       className="block w-full px-3 py-2 bg-slate-50/50 dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 rounded-xl focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white text-xs outline-none transition-all"
                     />
                   </div>
                 </div>
+
+                <PasswordChecklist password={password} />
 
                 <div className="flex flex-col gap-1 group">
                   <label htmlFor="confirmPassword" className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 ml-1">
@@ -71,10 +98,18 @@ export default function ResetPasswordPage() {
                       type="password"
                       required
                       placeholder="Repite la contraseña"
+                      maxLength={LIMITES.password}
+                      autoComplete="new-password"
+                      value={confirm}
+                      onChange={(e) => setConfirm(aplicarFiltro(e.currentTarget, limpiarPassword))}
                       className="block w-full px-3 py-2 bg-slate-50/50 dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 rounded-xl focus:ring-4 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900 dark:text-white text-xs outline-none transition-all"
                     />
                   </div>
                 </div>
+
+                {confirm.length > 0 && password !== confirm && (
+                  <p role="alert" className="text-[10px] text-red-600 dark:text-red-400">Las contraseñas no coinciden.</p>
+                )}
 
                 {state?.error && (
                   <div className="p-2 bg-red-50/80 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-[10px] font-medium rounded-xl border border-red-200 dark:border-red-800/50 flex items-center gap-2">
@@ -87,13 +122,13 @@ export default function ResetPasswordPage() {
 
                 <button
                   type="submit"
-                  disabled={pending}
-                  className="flex justify-center py-2.5 px-4 text-xs font-bold rounded-xl text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 transition-all shadow-[0_0_15px_rgba(37,99,235,0.2)] active:scale-[0.98]"
+                  disabled={pending || !puedeEnviar}
+                  className="flex justify-center py-2.5 px-4 text-xs font-bold rounded-xl text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 transition-all shadow-[0_0_15px_rgba(37,99,235,0.2)] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {pending ? '...' : 'Actualizar'}
                 </button>
 
-                <Link href="/login" className="text-center text-[10px] text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+                <Link href="/?login=1" className="text-center text-[10px] text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
                   ← Volver al login
                 </Link>
               </form>

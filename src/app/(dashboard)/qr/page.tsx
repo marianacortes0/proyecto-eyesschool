@@ -1,19 +1,32 @@
-export const dynamic = 'force-dynamic'
+﻿export const dynamic = 'force-dynamic'
 
 import { redirect } from 'next/navigation'
 import { getServerUser, getServerToken, userToRole } from '@/lib/auth/server'
 import { can } from '@/lib/utils/permissions'
 import QRClient from './QRClient'
 import { type CodigoQRConEstudiante } from '@/services/qr/qrService'
+import { getQRBootstrapAction, type QRBootstrap } from '@/services/qr/qrActions'
+import { hoyColegio } from '@/lib/utils/fecha'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1'
 
 export default async function QRPage() {
   const user = await getServerUser()
-  if (!user) redirect('/login')
+  if (!user) redirect('/?login=1')
 
   const role = userToRole(user)
   if (!role || !can(role, 'read', 'qr')) redirect('/general')
+
+  // Vista admin/docente: datos del día en el render del servidor (1 sola llamada).
+  let initialData: QRBootstrap | undefined
+  if (role === 'admin' || role === 'docente') {
+    const hoy = hoyColegio()
+    try {
+      initialData = await getQRBootstrapAction(hoy)
+    } catch {
+      initialData = undefined
+    }
+  }
 
   let miCodigoServer: CodigoQRConEstudiante | null = null
 
@@ -49,5 +62,5 @@ export default async function QRPage() {
     }
   }
 
-  return <QRClient miCodigoServer={miCodigoServer} />
+  return <QRClient miCodigoServer={miCodigoServer} initialData={initialData} />
 }

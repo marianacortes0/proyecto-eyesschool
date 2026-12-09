@@ -1,38 +1,22 @@
 'use server'
 
-import { cookies } from 'next/headers'
 import { revalidatePath } from 'next/cache'
+import { getServerToken } from '@/lib/auth/server'
+import { serverFetch } from '@/services/api/serverFetch'
 import type {
   CreateRegistroData,
   RegistroAsistencia,
   EstudianteSelector,
+  CursoOption,
   FiltrosAsistencia,
+  RegistroMasivoItem,
+  RegistroMasivoResult,
+  TipoAsistencia,
 } from './asistenciaService'
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1'
-
-async function getToken(): Promise<string | null> {
-  const store = await cookies()
-  return store.get('eys_access')?.value ?? null
-}
+import { clasificarResultados, normalizeEstado, normalizeTipo } from './asistenciaService'
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = await getToken()
-  const res = await fetch(`${API}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers as Record<string, string> | undefined),
-    },
-    cache: 'no-store',
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error((body as Record<string, unknown>).detail as string ?? `HTTP ${res.status}`)
-  }
-  if (res.status === 204) return null as T
-  return res.json() as Promise<T>
+  return serverFetch<T>(path, { ...options, token: await getServerToken() })
 }
 
 function toCamelKey(k: string): string {
@@ -65,6 +49,44 @@ export async function crearRegistroAction(data: CreateRegistroData): Promise<voi
   revalidatePath('/asistencia')
 }
 
+/**
+ * Registro de asistencia POR LOTES (un curso completo). Postea cada estudiante a
+ * /asistencia de forma concurrente y clasifica el resultado por estudiante: un
+ * fallo individual NO aborta el resto. Revalida una sola vez al final.
+ * (Los tipos y la clasificación viven en asistenciaService: un archivo
+ * 'use server' solo puede exportar funciones asíncronas.)
+ */
+export async function crearRegistrosMasivoAction(params: {
+  items: RegistroMasivoItem[]
+  fecha: string
+  tipo: TipoAsistencia
+  registradoPor: number
+  observacion?: string | null
+}): Promise<RegistroMasivoResult> {
+  const { items, fecha, tipo, registradoPor, observacion } = params
+
+  const resultados = await Promise.allSettled(
+    items.map((it) =>
+      apiFetch('/asistencia', {
+        method: 'POST',
+        body: JSON.stringify({
+          id_estudiante:  it.idEstudiante,
+          estado:         it.estado,
+          fecha,
+          observacion:    observacion ?? `Registro masivo (${tipo})`,
+          registrado_por: registradoPor,
+          tipo,
+        }),
+      })
+    )
+  )
+
+  revalidatePath('/qr/escanear')
+  revalidatePath('/asistencia')
+
+  return clasificarResultados(items, resultados)
+}
+
 export async function getRegistrosAction(filtros: FiltrosAsistencia = {}): Promise<RegistroAsistencia[]> {
   type Raw = Record<string, unknown>
   let data: Raw[]
@@ -85,7 +107,7 @@ export async function getRegistrosAction(filtros: FiltrosAsistencia = {}): Promi
     return {
       idAsistencia:     c.idAsistencia as number,
       idEstudiante:     c.idEstudiante as number,
-      estado:           c.estado as RegistroAsistencia['estado'],
+      estado:           normalizeEstado(c.estado),
       fecha:            c.fecha as string,
       fechaRegistro:    c.fechaRegistro as string,
       observacion:      c.observacion as string | null,
@@ -93,8 +115,9 @@ export async function getRegistrosAction(filtros: FiltrosAsistencia = {}): Promi
       nombreEstudiante: '—',
       codigoEstudiante: '—',
       curso:            null,
+      jornada:          null,
       codigo_qr:        c.codigoQr as string | null ?? c.codigo_qr as string | null ?? null,
-      tipo:             c.tipo as string | null,
+      tipo:             normalizeTipo(c.tipo),
     } satisfies RegistroAsistencia
   })
 
@@ -108,17 +131,71 @@ export async function getRegistrosAction(filtros: FiltrosAsistencia = {}): Promi
   return result
 }
 
+function nombreDeUsuario(u: Record<string, unknown>): string {
+  const nombre = [u.primerNombre, u.segundoNombre, u.primerApellido, u.segundoApellido]
+    .filter(Boolean)
+    .join(' ')
+  return nombre || '—'
+}
+
 export async function getEstudiantesSelectorAction(): Promise<EstudianteSelector[]> {
   type Raw = Record<string, unknown>
-  const data = await apiFetch<Raw[]>('/estudiantes?estado=Activo&limit=500')
-  return data.map(e => {
+  // El nombre viene embebido en /estudiantes (join con usuario en el backend);
+  // ya no se consulta /usuarios (directorio completo = solo-admin).
+  const estData = await apiFetch<Raw[]>('/estudiantes?estado=Activo&limit=500')
+
+  return estData.map(e => {
     const c = toCamel(e) as Raw
     return {
       idEstudiante:     c.idEstudiante as number,
       codigoEstudiante: c.codigoEstudiante as string,
-      nombreCompleto:   '—',
+      nombreCompleto:   nombreDeUsuario(c),
       curso:            null,
       jornada:          null,
+      idCurso:          (c.idCursoActual as number | null) ?? null,
     } satisfies EstudianteSelector
   })
+}
+
+export async function getCursosAction(): Promise<CursoOption[]> {
+  type Raw = Record<string, unknown>
+  const data = await apiFetch<Raw[]>('/cursos?activo=true&limit=200')
+  return data.map(c => {
+    const x = toCamel(c) as Raw
+    return {
+      idCurso:     x.idCurso as number,
+      nombreCurso: x.nombreCurso as string,
+      jornada:     (x.jornada as string | null) ?? null,
+    } satisfies CursoOption
+  })
+}
+
+export type AsistenciaBootstrap = {
+  registros: RegistroAsistencia[]
+  estudiantes: EstudianteSelector[]
+  cursos: CursoOption[]
+}
+
+/**
+ * Carga inicial de la página de asistencia en UNA sola llamada (en vez de 3 server
+ * actions separadas desde el cliente). Recibe los filtros iniciales (la fecha de
+ * hoy se calcula en el servidor) para traer los registros del día.
+ */
+export async function getAsistenciaBootstrapAction(
+  filtros: FiltrosAsistencia = {}
+): Promise<AsistenciaBootstrap> {
+  // Los registros son lo esencial; estudiantes y cursos solo enriquecen (nombre,
+  // curso, jornada). Si un catálogo falla por permisos no debe tumbar la página:
+  // se degrada a lista vacía y la tabla muestra los registros igualmente.
+  const [registrosRes, estudiantesRes, cursosRes] = await Promise.allSettled([
+    getRegistrosAction(filtros),
+    getEstudiantesSelectorAction(),
+    getCursosAction(),
+  ])
+  if (registrosRes.status === 'rejected') throw registrosRes.reason
+  return {
+    registros:   registrosRes.value,
+    estudiantes: estudiantesRes.status === 'fulfilled' ? estudiantesRes.value : [],
+    cursos:      cursosRes.status === 'fulfilled' ? cursosRes.value : [],
+  }
 }

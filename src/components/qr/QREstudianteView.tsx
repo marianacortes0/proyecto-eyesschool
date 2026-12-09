@@ -62,7 +62,7 @@ export default function QREstudianteView({ codigo, loading }: Props) {
           <div className="w-72 h-96 rounded-2xl bg-slate-100 dark:bg-white/5 animate-pulse" />
         ) : !codigo ? (
           <div className="text-center py-12 text-slate-500 dark:text-gray-400">
-            <p className="text-4xl mb-3">🔒</p>
+            <span className="material-symbols-outlined !text-5xl mb-3 opacity-60">lock</span>
             <p className="font-semibold">No tienes un código QR activo.</p>
             <p className="text-sm mt-1">Contacta al administrador para que te asigne uno.</p>
           </div>
@@ -70,6 +70,7 @@ export default function QREstudianteView({ codigo, loading }: Props) {
           <div className="flex flex-col items-center gap-5 p-7 rounded-2xl bg-white dark:bg-white/5 border border-white/40 dark:border-white/10 shadow-lg max-w-xs w-full">
             {/* Imagen QR vía goqr.me */}
             <div className="rounded-xl overflow-hidden bg-white p-2 shadow-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element -- imagen dinámica de origen externo (QR de goqr.me o avatar de la API); next/image exigiría configurar dominios remotos */}
               <img
                 src={getQRImageUrl(codigo.codigo, 220)}
                 alt={`Código QR de ${codigo.codigoEstudiante}`}

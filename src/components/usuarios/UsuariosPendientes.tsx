@@ -7,6 +7,8 @@ interface UsuariosPendientesProps {
   pendingUsuarios: UsuarioConRol[]
   loading: boolean
   error: string | null
+  /** La lista no se pudo cargar: no se afirma «Sin pendientes» (DEF-WEB-10). */
+  sinDatos?: boolean
   onValidar: (id: number, idRol: number) => Promise<void>
   onRechazar: (id: number) => Promise<void>
 }
@@ -92,16 +94,16 @@ function PendienteCard({ usuario, onValidar, onRechazar }: CardProps) {
       <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
         {usuario.correo && (
           <p className="flex items-center gap-1.5">
-            <span>✉</span> {usuario.correo}
+            <span className="material-symbols-outlined !text-base">mail</span> {usuario.correo}
           </p>
         )}
         {usuario.telefono && (
           <p className="flex items-center gap-1.5">
-            <span>📞</span> {usuario.telefono}
+            <span className="material-symbols-outlined !text-base">call</span> {usuario.telefono}
           </p>
         )}
         <p className="flex items-center gap-1.5">
-          <span>📅</span> Registrado el {formatFecha(usuario.fechaRegistro)}
+          <span className="material-symbols-outlined !text-base">event</span> Registrado el {formatFecha(usuario.fechaRegistro)}
         </p>
       </div>
 
@@ -135,7 +137,7 @@ function PendienteCard({ usuario, onValidar, onRechazar }: CardProps) {
           disabled={aprobando || rechazando}
           className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors disabled:opacity-60 shadow-md shadow-emerald-500/20"
         >
-          {aprobando ? 'Aprobando...' : '✓ Aprobar'}
+          {aprobando ? 'Aprobando...' : 'Aprobar'}
         </button>
 
         {/* Rechazar */}
@@ -161,7 +163,7 @@ function PendienteCard({ usuario, onValidar, onRechazar }: CardProps) {
             disabled={aprobando || rechazando}
             className="px-4 py-2 rounded-xl border border-red-200 dark:border-red-500/30 text-red-500 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors disabled:opacity-60"
           >
-            ✕ Rechazar
+            Rechazar
           </button>
         )}
       </div>
@@ -173,61 +175,26 @@ export default function UsuariosPendientes({
   pendingUsuarios,
   loading,
   error,
+  sinDatos = false,
   onValidar,
   onRechazar,
 }: UsuariosPendientesProps) {
-  const [sqlVisible, setSqlVisible] = useState(false)
-
   return (
     <section className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-lg">⏳</span>
-            <h2 className="text-lg font-bold text-slate-800 dark:text-white">
-              Validación Pendiente
-            </h2>
-          </div>
-          {pendingUsuarios.length > 0 && (
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-xs font-bold">
-              {pendingUsuarios.length}
-            </span>
-          )}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className="text-lg">⏳</span>
+          <h2 className="text-lg font-bold text-slate-800 dark:text-white">
+            Validación Pendiente
+          </h2>
         </div>
-
-        {/* SQL Helper */}
-        <button
-          onClick={() => setSqlVisible((v) => !v)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
-          title="Script para asignar el primer administrador"
-        >
-          🛠 Script SQL
-        </button>
+        {pendingUsuarios.length > 0 && (
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-500 text-white text-xs font-bold">
+            {pendingUsuarios.length}
+          </span>
+        )}
       </div>
-
-      {/* SQL Panel */}
-      {sqlVisible && (
-        <div className="rounded-xl border border-blue-200 dark:border-primary/30 bg-blue-50 dark:bg-blue-500/10 p-4 space-y-2">
-          <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
-            Script inicial — asignar el primer Administrador
-          </p>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Ejecutar una única vez en el <strong>SQL Editor de Supabase</strong>, reemplazando el email:
-          </p>
-          <pre className="bg-slate-900 text-green-400 rounded-lg p-3 text-xs overflow-x-auto whitespace-pre">
-{`UPDATE public.usuario
-SET "idRol" = 3
-WHERE auth_id = (
-  SELECT id FROM auth.users
-  WHERE email = 'correo@ejemplo.com'
-);`}
-          </pre>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            idRol 3 = Administrador · Una vez ejecutado, ese usuario podrá validar a los demás.
-          </p>
-        </div>
-      )}
 
       {/* Error */}
       {error && (
@@ -237,15 +204,15 @@ WHERE auth_id = (
       )}
 
       {/* Loading */}
-      {loading ? (
+      {sinDatos ? null : loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="h-48 rounded-2xl bg-slate-100 dark:bg-white/5 animate-pulse" />
           ))}
         </div>
       ) : pendingUsuarios.length === 0 ? (
-        <div className="flex items-center gap-3 px-4 py-5 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 text-slate-400 dark:text-slate-500">
-          <span className="text-2xl">✅</span>
+        <div className="flex items-center gap-3 px-4 py-5 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300">
+          <span className="material-symbols-outlined !text-2xl text-emerald-500">check_circle</span>
           <div>
             <p className="font-semibold text-sm">Sin pendientes</p>
             <p className="text-xs mt-0.5">Todos los usuarios registrados han sido validados.</p>

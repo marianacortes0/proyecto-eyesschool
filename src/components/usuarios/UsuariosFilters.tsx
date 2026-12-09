@@ -1,19 +1,23 @@
 'use client'
 
+import { LIMITES, aplicarFiltro, limpiarBusqueda } from '@/lib/utils/validacion'
+
 interface UsuariosFiltersProps {
   searchQuery: string
   filterRol: number | null
-  totalCount: number
+  /** null mientras no se sabe (error al cargar): se muestra «—», no 0. */
+  totalCount: number | null
   onSearchChange: (value: string) => void
   onFilterRolChange: (rol: number | null) => void
   onNuevoUsuario: () => void
 }
 
+// Roles reales en la BD: 1=Profesor | 2=Estudiante | 3=Administrador | 4=Padre
 const ROL_FILTROS = [
   { label: 'Todos', value: null },
-  { label: 'Administradores', value: 1 },
-  { label: 'Profesores', value: 2 },
-  { label: 'Estudiantes', value: 3 },
+  { label: 'Administradores', value: 3 },
+  { label: 'Profesores', value: 1 },
+  { label: 'Estudiantes', value: 2 },
   { label: 'Padres', value: 4 },
 ]
 
@@ -32,7 +36,7 @@ export default function UsuariosFilters({
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-white">Usuarios</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            {totalCount} usuario{totalCount !== 1 ? 's' : ''} registrado{totalCount !== 1 ? 's' : ''}
+            {totalCount === null ? '— usuarios registrados' : `${totalCount} usuario${totalCount !== 1 ? 's' : ''} registrado${totalCount !== 1 ? 's' : ''}`}
           </p>
         </div>
         <button
@@ -48,11 +52,12 @@ export default function UsuariosFilters({
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Search */}
         <div className="relative flex-1">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔍</span>
+          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 !text-lg">search</span>
           <input
             type="text"
+            maxLength={LIMITES.busqueda}
             value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
+            onChange={(e) => onSearchChange(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
             placeholder="Buscar por nombre, correo o documento..."
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1a1a1a] text-slate-800 dark:text-white placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
           />

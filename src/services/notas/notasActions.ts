@@ -3,6 +3,8 @@
 import { cookies } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import type { Nota } from './notasService'
+import { ApiError, errorMessage } from '@/services/api/client'
+import { conMotivo } from '@/services/api/conMotivo'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1'
 
@@ -23,8 +25,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     cache: 'no-store',
   })
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error((body as Record<string, unknown>).detail as string ?? `HTTP ${res.status}`)
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    throw new ApiError(res.status, errorMessage(body.detail, res.status), body.detail)
   }
   if (res.status === 204) return null as T
   return res.json() as Promise<T>
@@ -44,21 +46,31 @@ function toCamel(v: unknown): unknown {
   return v
 }
 
+function nombreCompleto(c: Record<string, unknown>): string {
+  return [c.primerNombre, c.segundoNombre, c.primerApellido, c.segundoApellido]
+    .filter(Boolean)
+    .join(' ')
+}
+
 export async function createNotaAction(
   payload: Pick<Nota, 'idEstudiante' | 'idMateria' | 'idPeriodo' | 'nota' | 'observacion' | 'registradoPor'>
-) {
-  await apiFetch('/notas', {
-    method: 'POST',
-    body: JSON.stringify({
-      id_estudiante:  payload.idEstudiante,
-      id_materia:     payload.idMateria,
-      id_periodo:     payload.idPeriodo,
-      nota:           payload.nota,
-      observacion:    payload.observacion ?? null,
-      registrado_por: payload.registradoPor,
-    }),
+): Promise<{ error?: string }> {
+  // Un rechazo de la API («No tiene asignada esta materia…») vuelve como valor (DEF-WEB-10).
+  const r = await conMotivo(async () => {
+    await apiFetch('/notas', {
+      method: 'POST',
+      body: JSON.stringify({
+        id_estudiante:  payload.idEstudiante,
+        id_materia:     payload.idMateria,
+        id_periodo:     payload.idPeriodo,
+        nota:           payload.nota,
+        observacion:    payload.observacion ?? null,
+        registrado_por: payload.registradoPor,
+      }),
+    })
   })
-  revalidatePath('/notas')
+  if (!r.error) revalidatePath('/notas')
+  return r
 }
 
 export async function getNotasAction(): Promise<Nota[]> {
@@ -84,14 +96,23 @@ export async function getNotasAction(): Promise<Nota[]> {
 
 export async function getEstudiantesAction() {
   type Raw = Record<string, unknown>
-  const data = await apiFetch<Raw[]>('/estudiantes?estado=Activo&limit=500')
-  return data.map(r => {
+  // Sin filtro `estado`: el backend lo compara de forma exacta y sensible a
+  // mayúsculas (== "Activo"), y el campo no es confiable (puede venir null,
+  // "activo", etc.). Usuarios tampoco lo filtra, así que lo pedimos parejo para
+  // que todo estudiante visible en Usuarios aparezca también en Notas.
+  // El nombre viene embebido en /estudiantes (join con usuario en el backend);
+  // ya no se consulta /usuarios (directorio completo = solo-admin).
+  const estData = await apiFetch<Raw[]>('/estudiantes?limit=500')
+
+  return estData.map(r => {
     const c = toCamel(r) as Raw
+    const idEstudiante = c.idEstudiante as number
+    const nombre = nombreCompleto(c)
     return {
-      idEstudiante:     c.idEstudiante as number,
+      idEstudiante,
       codigoEstudiante: c.codigoEstudiante as string,
       idCursoActual:    (c.idCursoActual as number | null) ?? null,
-      nombre:           `Estudiante #${c.idEstudiante}`,
+      nombre:           nombre || `Estudiante #${idEstudiante}`,
     }
   })
 }
@@ -110,7 +131,10 @@ export async function getMateriasAction() {
 
 export async function getCursosAction() {
   type Raw = Record<string, unknown>
-  const data = await apiFetch<Raw[]>('/cursos?activo=true&limit=200')
+  // Sin filtro `activo`: un estudiante puede estar asignado a un curso marcado
+  // inactivo; si no lo listamos, su curso no aparece en el desplegable y el
+  // estudiante queda inaccesible. Usuarios tampoco lo filtra (paridad total).
+  const data = await apiFetch<Raw[]>('/cursos?limit=200')
   return data.map(r => {
     const c = toCamel(r) as Raw
     return {
@@ -120,4 +144,26 @@ export async function getCursosAction() {
       jornada:     c.jornada as string,
     }
   })
+}
+
+export type NotasBootstrap = {
+  notas: Awaited<ReturnType<typeof getNotasAction>>
+  estudiantes: Awaited<ReturnType<typeof getEstudiantesAction>>
+  materias: Awaited<ReturnType<typeof getMateriasAction>>
+  cursos: Awaited<ReturnType<typeof getCursosAction>>
+}
+
+/**
+ * Carga inicial de la página de notas en UNA sola llamada (en vez de 4 server
+ * actions separadas desde el cliente). Internamente las cuatro consultas al
+ * backend siguen yendo en paralelo.
+ */
+export async function getNotasBootstrapAction(): Promise<NotasBootstrap> {
+  const [notas, estudiantes, materias, cursos] = await Promise.all([
+    getNotasAction(),
+    getEstudiantesAction(),
+    getMateriasAction(),
+    getCursosAction(),
+  ])
+  return { notas, estudiantes, materias, cursos }
 }

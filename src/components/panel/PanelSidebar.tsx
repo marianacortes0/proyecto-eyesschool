@@ -3,36 +3,29 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { usePermissions } from '@/hooks/usePermissions';
-
-type NavItem = {
-  label: string;
-  href: string;
-  icon: string;
-  match: string[];
-  show: boolean;
-};
+import { getNavItems } from '@/lib/auth/navItems';
+import ThemeToggle from '@/components/ui/ThemeToggle';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 /** Slim glassmorphic icon rail — Luminous Ed-Tech style. */
 export default function PanelSidebar() {
   const pathname = usePathname();
-  const { can } = usePermissions();
-  const { user, signOut } = useAuth();
+  const { user, role, signOut } = useAuth();
+  const confirm = useConfirm();
 
-  const isAdmin = can('read', 'usuarios');
-  const dashboardHref = isAdmin ? '/admin' : '/general';
+  const handleSignOut = async () => {
+    const ok = await confirm({
+      title: 'Cerrar sesión',
+      message: '¿Está seguro de cerrar sesión?',
+      confirmText: 'Cerrar sesión',
+      danger: false,
+    });
+    if (ok) void signOut();
+  };
 
-  const items: NavItem[] = [
-    { label: 'Dashboard', href: dashboardHref, icon: 'grid_view', match: ['/admin', '/general'], show: true },
-    { label: 'Usuarios', href: '/usuarios', icon: 'group', match: ['/usuarios'], show: can('read', 'usuarios') },
-    { label: 'Asistencia', href: '/asistencia', icon: 'fact_check', match: ['/asistencia'], show: can('read', 'asistencia') || can('read', 'asistencia:propia') || can('read', 'asistencia:hijos') },
-    { label: 'Notas', href: '/notas', icon: 'school', match: ['/notas'], show: can('read', 'notas') || can('read', 'notas:propias') },
-    { label: 'Horarios', href: '/horarios', icon: 'calendar_month', match: ['/horarios'], show: can('read', 'horarios') },
-    { label: 'Novedades', href: '/novedades', icon: 'campaign', match: ['/novedades'], show: can('read', 'novedades') },
-    { label: 'Códigos QR', href: '/qr', icon: 'qr_code_2', match: ['/qr'], show: can('read', 'qr') },
-    { label: 'Escanear', href: '/qr/escanear', icon: 'qr_code_scanner', match: ['/qr/escanear'], show: can('create', 'qr:escanear') },
-    { label: 'Reportes', href: '/reportes', icon: 'analytics', match: ['/reportes'], show: can('read', 'reportes') },
-  ].filter((i) => i.show);
+  // Los enlaces salen de la misma tabla que usa el proxy para proteger las rutas.
+  const items = getNavItems(role);
+  const dashboardHref = items[0].href;
 
   const initials =
     `${user?.primerNombre?.[0] ?? ''}${user?.primerApellido?.[0] ?? ''}`.toUpperCase() || 'ES';
@@ -41,7 +34,7 @@ export default function PanelSidebar() {
     match.some((m) => pathname === m || pathname.startsWith(`${m}/`));
 
   return (
-    <aside className="fixed left-0 top-0 h-screen w-20 bg-white/85 backdrop-blur-xl border-r border-glass-stroke z-50 flex flex-col items-center py-8">
+    <aside className="fixed left-0 top-0 h-screen w-20 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border-r border-glass-stroke z-50 flex flex-col items-center py-8">
       {/* Brand */}
       <Link href={dashboardHref} className="mb-10" aria-label="EyeSchool">
         <div className="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-white shadow-lg shadow-primary/20">
@@ -67,7 +60,7 @@ export default function PanelSidebar() {
               {active && (
                 <span className="absolute -left-3 top-1/2 -translate-y-1/2 h-6 w-1 rounded-full bg-primary" />
               )}
-              <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-on-surface text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
+              <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-slate-900 dark:bg-slate-700 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
                 {item.label}
               </span>
             </Link>
@@ -77,6 +70,8 @@ export default function PanelSidebar() {
 
       {/* Footer cluster */}
       <div className="mt-auto flex flex-col gap-5 items-center">
+        <ThemeToggle />
+
         <Link
           href="/perfil"
           className={`group relative w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
@@ -86,18 +81,18 @@ export default function PanelSidebar() {
           }`}
         >
           <span className="material-symbols-outlined !text-xl">settings</span>
-          <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-on-surface text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
+          <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-slate-900 dark:bg-slate-700 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
             Ajustes y Perfil
           </span>
         </Link>
 
         <button
-          onClick={signOut}
+          onClick={handleSignOut}
           className="group relative text-on-surface-variant hover:text-primary transition-colors"
           aria-label="Cerrar sesión"
         >
           <span className="material-symbols-outlined !text-2xl">logout</span>
-          <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-on-surface text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
+          <span className="absolute left-12 top-1/2 -translate-y-1/2 bg-slate-900 dark:bg-slate-700 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
             Cerrar sesión
           </span>
         </button>

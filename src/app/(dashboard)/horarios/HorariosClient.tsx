@@ -2,10 +2,41 @@
 
 import { useState, useMemo } from 'react'
 import { useHorarios } from '@/hooks/useHorarios'
+import { type HorariosBootstrap } from '@/services/horarios/horariosActions'
 import { DIAS_SEMANA, type Horario, type Curso, type Materia, type Especializacion, type ProfesorOpt, type Asignacion } from '@/services/horarios/horariosService'
 import { can, type Role } from '@/lib/utils/permissions'
+import { notifyWarning } from '@/lib/toast'
+import { hoyColegio } from '@/lib/utils/fecha'
+import ErrorCarga from '@/components/ui/ErrorCarga'
+import { porTexto } from '@/lib/utils/orden'
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarAnio,
+  limpiarCodigo,
+  limpiarTextoCorto,
+  validarCodigo,
+  validarTextoCorto,
+} from '@/lib/utils/validacion'
+
+/** Límites de los textos del módulo de horarios. */
+const MAX_SALON = 50
+const MAX_CURSO = 30
 
 const JORNADAS = ['Mañana', 'Tarde', 'Noche', 'Completa']
+
+// Paleta estable para colorear bloques por materia (acento izquierdo + fondo suave)
+const BLOQUE_COLORES = [
+  'border-l-4 border-blue-400 bg-blue-50/60 dark:bg-blue-500/10',
+  'border-l-4 border-violet-400 bg-violet-50/60 dark:bg-violet-500/10',
+  'border-l-4 border-emerald-400 bg-emerald-50/60 dark:bg-emerald-500/10',
+  'border-l-4 border-orange-400 bg-orange-50/60 dark:bg-orange-500/10',
+  'border-l-4 border-rose-400 bg-rose-50/60 dark:bg-rose-500/10',
+  'border-l-4 border-amber-400 bg-amber-50/60 dark:bg-amber-500/10',
+  'border-l-4 border-cyan-400 bg-cyan-50/60 dark:bg-cyan-500/10',
+  'border-l-4 border-fuchsia-400 bg-fuchsia-50/60 dark:bg-fuchsia-500/10',
+]
+const colorPorMateria = (idMateria: number) => BLOQUE_COLORES[idMateria % BLOQUE_COLORES.length]
 
 const DIA_HEADER: Record<string, string> = {
   Lunes:      'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300',
@@ -16,21 +47,12 @@ const DIA_HEADER: Record<string, string> = {
   Sábado:     'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300',
 }
 
-const DIA_CELL: Record<string, string> = {
-  Lunes:      'border-l-2 border-blue-400 dark:border-primary bg-blue-50/50 dark:bg-blue-500/5',
-  Martes:     'border-l-2 border-violet-400 dark:border-violet-500 bg-violet-50/50 dark:bg-violet-500/5',
-  Miércoles:  'border-l-2 border-emerald-400 dark:border-emerald-500 bg-emerald-50/50 dark:bg-emerald-500/5',
-  Jueves:     'border-l-2 border-orange-400 dark:border-orange-500 bg-orange-50/50 dark:bg-orange-500/5',
-  Viernes:    'border-l-2 border-rose-400 dark:border-rose-500 bg-rose-50/50 dark:bg-rose-500/5',
-  Sábado:     'border-l-2 border-amber-400 dark:border-amber-500 bg-amber-50/50 dark:bg-amber-500/5',
-}
+interface Props { role: Role; initialData?: HorariosBootstrap }
 
-interface Props { role: Role }
-
-export default function HorariosClient({ role }: Props) {
+export default function HorariosClient({ role, initialData }: Props) {
   const {
     horarios, cursos, allCursos, materias, allMaterias, especializaciones, profesores,
-    loading, saving, savingCurso, savingMateria, savingEspecializacion, error,
+    loading, saving, savingCurso, savingMateria, savingEspecializacion, error, reintentar,
     vista, setVista,
     filterCurso, setFilterCurso,
     filterProfesor, setFilterProfesor,
@@ -56,7 +78,7 @@ export default function HorariosClient({ role }: Props) {
     openAsignacionesModal, closeAsignacionesModal,
     openCreateAsignacion, openEditAsignacion, closeAsignacionForm,
     handleCreateAsignacion, handleUpdateAsignacion, handleDeleteAsignacion,
-  } = useHorarios()
+  } = useHorarios(initialData)
 
   const [filterJornada, setFilterJornada] = useState('')
 
@@ -64,33 +86,30 @@ export default function HorariosClient({ role }: Props) {
   const canUpdate = can(role, 'update', 'horarios')
   const canDelete = can(role, 'delete', 'horarios')
 
-  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(), [cursos])
+  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(porTexto), [cursos])
   const cursosDeJornada = useMemo(
     () => filterJornada ? cursos.filter(c => c.jornada === filterJornada) : cursos,
     [filterJornada, cursos]
   )
 
-  // Calcular slots únicos (horaInicio+horaFin) ordenados
-  const slots: { inicio: string; fin: string }[] = []
-  const slotKeys = new Set<string>()
-  horarios.forEach(h => {
-    const key = `${h.horaInicio}|${h.horaFin}`
-    if (!slotKeys.has(key)) {
-      slotKeys.add(key)
-      slots.push({ inicio: h.horaInicio, fin: h.horaFin })
+  // En la vista de profesores agrupamos los bloques por instructor: cada
+  // profesor tiene su propia grilla semanal en vez de una grilla general
+  // mezclada (donde dos clases podían colisionar en la misma celda).
+  const horariosPorProfesor = useMemo(() => {
+    const map = new Map<number, { idProfesor: number; nombre: string; items: Horario[] }>()
+    for (const h of horarios) {
+      const id = h.idProfesor ?? -1
+      if (!map.has(id)) {
+        map.set(id, {
+          idProfesor: id,
+          nombre: id === -1 ? 'Sin profesor asignado' : (h.nombreProfesor ?? `Profesor #${id}`),
+          items: [],
+        })
+      }
+      map.get(id)!.items.push(h)
     }
-  })
-  slots.sort((a, b) => a.inicio.localeCompare(b.inicio))
-  const slots4 = slots.slice(0, 4)
-
-  // Días que tienen al menos un horario
-  const diasActivos = DIAS_SEMANA.filter(d =>
-    horarios.some(h => h.dia === d)
-  )
-
-  // Lookup rápido: dia+slot → horario
-  const lookup = (dia: string, inicio: string) =>
-    horarios.find(h => h.dia === dia && h.horaInicio === inicio) ?? null
+    return [...map.values()].sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }, [horarios])
 
   return (
     <div className="space-y-6">
@@ -100,7 +119,7 @@ export default function HorariosClient({ role }: Props) {
         <div>
           <h1 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight">Horarios</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {horarios.length} bloque{horarios.length !== 1 ? 's' : ''} registrado{horarios.length !== 1 ? 's' : ''}
+            {error ? '— bloques registrados' : `${horarios.length} bloque${horarios.length !== 1 ? 's' : ''} registrado${horarios.length !== 1 ? 's' : ''}`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -168,7 +187,7 @@ export default function HorariosClient({ role }: Props) {
         {/* Filtro contextual */}
         {vista === 'estudiantes' ? (
           <>
-            <select
+            <select aria-label="Jornada"
               value={filterJornada}
               onChange={e => { setFilterJornada(e.target.value); setFilterCurso('') }}
               className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -178,7 +197,7 @@ export default function HorariosClient({ role }: Props) {
                 <option key={j} value={j}>{j}</option>
               ))}
             </select>
-            <select
+            <select aria-label="Curso"
               value={filterCurso}
               onChange={e => setFilterCurso(e.target.value)}
               className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -192,7 +211,7 @@ export default function HorariosClient({ role }: Props) {
             </select>
           </>
         ) : (
-          <select
+          <select aria-label="Profesor"
             value={filterProfesor}
             onChange={e => setFilterProfesor(e.target.value)}
             className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -204,9 +223,9 @@ export default function HorariosClient({ role }: Props) {
           </select>
         )}
 
-        <select
+        <select aria-label="Estado"
           value={filterActivo}
-          onChange={e => setFilterActivo(e.target.value as any)}
+          onChange={e => setFilterActivo(e.target.value as 'todos' | 'activo' | 'inactivo')}
           className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         >
           <option value="todos">Activos e inactivos</option>
@@ -215,14 +234,15 @@ export default function HorariosClient({ role }: Props) {
         </select>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 text-sm">
-          {error}
-        </div>
-      )}
+      {error && <ErrorCarga mensaje={error} onReintentar={reintentar} />}
 
       {/* ── Grilla de horarios ───────────────────────────────────────────────── */}
-      {vista === 'estudiantes' && !filterJornada ? (
+      {/* DEF-WEB-14 · el docente recibe solo sus clases; sin asignaciones, lo dice. */}
+      {role === 'docente' && !loading && !error && horarios.length === 0 ? (
+        <p className="px-4 py-6 rounded-2xl border border-dashed border-slate-200 dark:border-white/10 text-center text-sm text-slate-500 dark:text-slate-400">
+          No tienes clases asignadas.
+        </p>
+      ) : vista === 'estudiantes' && !filterJornada ? (
         <div className="flex flex-col items-center justify-center py-20 text-center gap-3">
           <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center">
             <svg className="w-7 h-7 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -242,79 +262,59 @@ export default function HorariosClient({ role }: Props) {
           <p className="text-slate-600 dark:text-slate-300 font-semibold">Selecciona un curso</p>
           <p className="text-sm text-slate-400 dark:text-slate-500">Elige el curso para ver su horario</p>
         </div>
-      ) : loading ? (
+      ) : error ? null : loading ? (
         <div className="grid grid-cols-5 gap-3">
           {Array.from({ length: 25 }).map((_, i) => (
             <div key={i} className="h-24 rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse" />
           ))}
         </div>
-      ) : horarios.length === 0 ? (
+      ) : vista === 'estudiantes' ? (
+        horarios.length === 0 ? (
+          <div className="text-center py-16 text-slate-400 dark:text-slate-500 text-sm">
+            No hay horarios registrados para este curso.
+          </div>
+        ) : (
+          <HorarioGrid
+            horarios={horarios}
+            vista={vista}
+            canUpdate={canUpdate}
+            canDelete={canDelete}
+            onEdit={openEdit}
+            onToggle={handleToggleActivo}
+            onDelete={handleDelete}
+          />
+        )
+      ) : horariosPorProfesor.length === 0 ? (
         <div className="text-center py-16 text-slate-400 dark:text-slate-500 text-sm">
-          No hay horarios registrados para este curso.
+          No hay horarios registrados.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[700px]">
-
-            {/* Cabecera de días */}
-            <div
-              className="grid gap-2 mb-2"
-              style={{ gridTemplateColumns: `80px repeat(${diasActivos.length}, 1fr)` }}
-            >
-              <div /> {/* esquina vacía */}
-              {diasActivos.map(dia => (
-                <div
-                  key={dia}
-                  className={`rounded-xl px-3 py-2 text-center text-xs font-bold uppercase tracking-wide ${DIA_HEADER[dia] ?? 'bg-slate-100 text-slate-600'}`}
-                >
-                  {dia}
+        // Vista profesores: una grilla independiente por cada instructor
+        <div className="space-y-8">
+          {horariosPorProfesor.map(prof => (
+            <div key={prof.idProfesor} className="space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black text-sm shrink-0">
+                  {prof.nombre.charAt(0).toUpperCase()}
                 </div>
-              ))}
-            </div>
-
-            {/* Filas de slots (hasta 4) */}
-            <div className="space-y-2">
-              {slots4.map((slot, idx) => (
-                <div
-                  key={`${slot.inicio}-${slot.fin}-${idx}`}
-                  className="grid gap-2 items-stretch"
-                  style={{ gridTemplateColumns: `80px repeat(${diasActivos.length}, 1fr)` }}
-                >
-                  {/* Etiqueta del slot */}
-                  <div className="flex flex-col items-center justify-center py-2">
-                    <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase">
-                      Bloque {idx + 1}
-                    </span>
-                    <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono tabular-nums mt-0.5">
-                      {slot.inicio.slice(0, 5)}
-                    </span>
-                    <span className="text-[10px] text-slate-300 dark:text-slate-600 font-mono tabular-nums">
-                      {slot.fin.slice(0, 5)}
-                    </span>
-                  </div>
-
-                  {/* Celda por día */}
-                  {diasActivos.map(dia => {
-                    const h = lookup(dia, slot.inicio)
-                    return (
-                      <HorarioCell
-                        key={dia}
-                        dia={dia}
-                        horario={h}
-                        vista={vista}
-                        canUpdate={canUpdate}
-                        canDelete={canDelete}
-                        onEdit={openEdit}
-                        onToggle={handleToggleActivo}
-                        onDelete={handleDelete}
-                      />
-                    )
-                  })}
+                <div>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white leading-tight">{prof.nombre}</h3>
+                  <p className="text-xs text-slate-400 dark:text-slate-500">
+                    {prof.items.length} bloque{prof.items.length !== 1 ? 's' : ''}
+                  </p>
                 </div>
-              ))}
+              </div>
+              <HorarioGrid
+                horarios={prof.items}
+                vista={vista}
+                canUpdate={canUpdate}
+                canDelete={canDelete}
+                onEdit={openEdit}
+                onToggle={handleToggleActivo}
+                onDelete={handleDelete}
+              />
             </div>
-
-          </div>
+          ))}
         </div>
       )}
 
@@ -333,6 +333,7 @@ export default function HorariosClient({ role }: Props) {
                   <th className="px-4 py-3 text-left">Horario</th>
                   <th className="px-4 py-3 text-left">Materia</th>
                   <th className="px-4 py-3 text-left">Curso</th>
+                  <th className="px-4 py-3 text-left">Profesor</th>
                   <th className="px-4 py-3 text-left">Salón</th>
                   <th className="px-4 py-3 text-left">Estado</th>
                   {(canUpdate || canDelete) && <th className="px-4 py-3 text-right">Acciones</th>}
@@ -352,8 +353,11 @@ export default function HorariosClient({ role }: Props) {
                     <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-slate-600 dark:text-slate-300">
                       {h.horaInicio.slice(0, 5)} – {h.horaFin.slice(0, 5)}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-slate-800 dark:text-white">{h.nombreMateria}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{h.nombreCurso}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-800 dark:text-white">{h.nombreMateria ?? '—'}</td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                      {h.nombreCurso ?? '—'}{h.gradoCurso ? ` · ${h.gradoCurso}` : ''}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{h.nombreProfesor ?? <span className="text-slate-500 italic text-xs">Sin profesor</span>}</td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{h.salon}</td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-lg text-xs font-semibold ${h.activo ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300' : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400'}`}>
@@ -491,10 +495,107 @@ export default function HorariosClient({ role }: Props) {
   )
 }
 
+// ── Grilla semanal (reutilizable por curso o por profesor) ────────────────────
+
+interface GridProps {
+  horarios: Horario[]
+  vista: 'estudiantes' | 'profesores'
+  canUpdate: boolean
+  canDelete: boolean
+  onEdit: (h: Horario) => void
+  onToggle: (h: Horario) => void
+  onDelete: (id: number) => void
+}
+
+function HorarioGrid({ horarios, vista, canUpdate, canDelete, onEdit, onToggle, onDelete }: GridProps) {
+  // Slots únicos (horaInicio+horaFin) ordenados — se muestran TODOS (6 a.m. a 6 p.m.)
+  const slots: { inicio: string; fin: string }[] = []
+  const slotKeys = new Set<string>()
+  horarios.forEach(h => {
+    const key = `${h.horaInicio}|${h.horaFin}`
+    if (!slotKeys.has(key)) {
+      slotKeys.add(key)
+      slots.push({ inicio: h.horaInicio, fin: h.horaFin })
+    }
+  })
+  slots.sort((a, b) => a.inicio.localeCompare(b.inicio))
+
+  // Días que tienen al menos un bloque
+  const diasActivos = DIAS_SEMANA.filter(d => horarios.some(h => h.dia === d))
+
+  // Lookup rápido: dia+slot → horario
+  const lookup = (dia: string, inicio: string) =>
+    horarios.find(h => h.dia === dia && h.horaInicio === inicio) ?? null
+
+  return (
+    <div className="overflow-x-auto">
+      <div className="min-w-[700px]">
+
+        {/* Cabecera de días */}
+        <div
+          className="grid gap-2 mb-2"
+          style={{ gridTemplateColumns: `80px repeat(${diasActivos.length}, 1fr)` }}
+        >
+          <div /> {/* esquina vacía */}
+          {diasActivos.map(dia => (
+            <div
+              key={dia}
+              className={`rounded-xl px-3 py-2 text-center text-xs font-bold uppercase tracking-wide ${DIA_HEADER[dia] ?? 'bg-slate-100 text-slate-600'}`}
+            >
+              {dia}
+            </div>
+          ))}
+        </div>
+
+        {/* Filas de slots */}
+        <div className="space-y-2">
+          {slots.map((slot, idx) => (
+            <div
+              key={`${slot.inicio}-${slot.fin}-${idx}`}
+              className="grid gap-2 items-stretch"
+              style={{ gridTemplateColumns: `80px repeat(${diasActivos.length}, 1fr)` }}
+            >
+              {/* Etiqueta del slot */}
+              <div className="flex flex-col items-center justify-center py-2">
+                <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase">
+                  Bloque {idx + 1}
+                </span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono tabular-nums mt-0.5">
+                  {slot.inicio.slice(0, 5)}
+                </span>
+                <span className="text-[10px] text-slate-300 dark:text-slate-600 font-mono tabular-nums">
+                  {slot.fin.slice(0, 5)}
+                </span>
+              </div>
+
+              {/* Celda por día */}
+              {diasActivos.map(dia => {
+                const h = lookup(dia, slot.inicio)
+                return (
+                  <HorarioCell
+                    key={dia}
+                    horario={h}
+                    vista={vista}
+                    canUpdate={canUpdate}
+                    canDelete={canDelete}
+                    onEdit={onEdit}
+                    onToggle={onToggle}
+                    onDelete={onDelete}
+                  />
+                )
+              })}
+            </div>
+          ))}
+        </div>
+
+      </div>
+    </div>
+  )
+}
+
 // ── Celda de la grilla ────────────────────────────────────────────────────────
 
 interface CellProps {
-  dia: string
   horario: Horario | null
   vista: 'estudiantes' | 'profesores'
   canUpdate: boolean
@@ -504,7 +605,7 @@ interface CellProps {
   onDelete: (id: number) => void
 }
 
-function HorarioCell({ dia, horario: h, vista, canUpdate, canDelete, onEdit, onToggle, onDelete }: CellProps) {
+function HorarioCell({ horario: h, vista, canUpdate, canDelete, onEdit, onToggle, onDelete }: CellProps) {
   const [hover, setHover] = useState(false)
 
   if (!h) {
@@ -520,7 +621,7 @@ function HorarioCell({ dia, horario: h, vista, canUpdate, canDelete, onEdit, onT
       className={`
         relative rounded-xl border border-slate-100 dark:border-white/10 p-3 h-24 flex flex-col justify-between
         transition-all cursor-default
-        ${DIA_CELL[dia] ?? ''}
+        ${colorPorMateria(h.idMateria)}
         ${!h.activo ? 'opacity-40' : ''}
         ${hover ? 'shadow-md' : ''}
       `}
@@ -529,15 +630,17 @@ function HorarioCell({ dia, horario: h, vista, canUpdate, canDelete, onEdit, onT
     >
       <div className="overflow-hidden">
         <p className="text-xs font-bold text-slate-800 dark:text-white truncate leading-tight">
-          {h.nombreMateria}
+          {h.nombreMateria ?? '—'}
         </p>
         <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
           {vista === 'profesores'
-            ? (h.nombreProfesor ?? h.nombreCurso)
-            : h.nombreCurso}
+            ? `${h.nombreCurso ?? ''}${h.gradoCurso ? ` · ${h.gradoCurso}` : ''}`
+            : (h.nombreProfesor ?? 'Sin profesor')}
         </p>
-        <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
-          Salón {h.salon}
+        <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+          {vista === 'profesores'
+            ? `Salón ${h.salon}`
+            : `${h.nombreCurso ?? ''} · Salón ${h.salon}`}
         </p>
       </div>
 
@@ -563,9 +666,9 @@ function HorarioCell({ dia, horario: h, vista, canUpdate, canDelete, onEdit, onT
           {canDelete && (
             <button
               onClick={() => onDelete(h.idHorario)}
-              className="py-1 px-2 rounded-lg bg-white/80 dark:bg-black/40 hover:bg-red-100 dark:hover:bg-red-500/30 text-slate-500 hover:text-red-600 dark:hover:text-red-300 text-[10px] font-bold transition-colors"
+              className="py-1 px-1.5 rounded-lg bg-white/80 dark:bg-black/40 hover:bg-red-100 dark:hover:bg-red-500/30 text-slate-500 hover:text-red-600 dark:hover:text-red-300 transition-colors inline-flex"
             >
-              ✕
+              <span className="material-symbols-outlined !text-sm">delete</span>
             </button>
           )}
         </div>
@@ -585,7 +688,7 @@ interface ModalProps {
   saving: boolean
   onClose: () => void
   onCreate: (p: Omit<Horario, 'idHorario' | 'nombreCurso' | 'gradoCurso' | 'nombreMateria'>, idProfesor?: number) => void
-  onUpdate: (id: number, p: Partial<Omit<Horario, 'idHorario' | 'nombreCurso' | 'gradoCurso' | 'nombreMateria'>>) => void
+  onUpdate: (id: number, p: Partial<Omit<Horario, 'idHorario' | 'nombreCurso' | 'gradoCurso' | 'nombreMateria'>>, idProfesor?: number) => void
 }
 
 function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onClose, onCreate, onUpdate }: ModalProps) {
@@ -601,11 +704,11 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
   })
   const [idCurso, setIdCurso] = useState<string>(String(horario?.idCurso ?? ''))
   const [idMateria, setIdMateria] = useState(String(horario?.idMateria ?? ''))
-  const [idProfesor, setIdProfesor] = useState<string>('')
+  const [idProfesor, setIdProfesor] = useState<string>(String(horario?.idProfesor ?? ''))
   const [activo, setActivo] = useState(horario?.activo ?? true)
   const [formError, setFormError] = useState<string | null>(null)
 
-  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(), [cursos])
+  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(porTexto), [cursos])
   const cursosDeJornada = useMemo(
     () => jornada ? cursos.filter(c => c.jornada === jornada) : [],
     [cursos, jornada]
@@ -614,22 +717,23 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
-    if (!idCurso) { setFormError('Selecciona un curso.'); return }
-    if (!idMateria) { setFormError('Selecciona una materia.'); return }
+    if (!idCurso) { setFormError('Selecciona un curso.'); notifyWarning('Seleccione todos los campos requeridos'); return }
+    if (!idMateria) { setFormError('Selecciona una materia.'); notifyWarning('Seleccione todos los campos requeridos'); return }
     if (horaFin <= horaInicio) { setFormError('La hora fin debe ser mayor que la de inicio.'); return }
+    const salonInvalido = validarTextoCorto(salon.trim(), 'El salón', { max: MAX_SALON })
+    if (salonInvalido) { setFormError(salonInvalido); return }
 
     const payload = {
       dia,
       horaInicio: `${horaInicio}:00`,
       horaFin: `${horaFin}:00`,
-      salon,
+      salon: salon.trim(),
       idCurso: Number(idCurso),
       idMateria: Number(idMateria),
       activo,
     }
-    mode === 'create'
-      ? onCreate(payload, idProfesor ? Number(idProfesor) : undefined)
-      : onUpdate(horario!.idHorario, payload)
+    if (mode === 'create') onCreate(payload, idProfesor ? Number(idProfesor) : undefined)
+    else onUpdate(horario!.idHorario, payload, idProfesor ? Number(idProfesor) : undefined)
   }
 
   return (
@@ -645,7 +749,7 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Día</label>
-            <select required value={dia} onChange={e => setDia(e.target.value)}
+            <select aria-label="Día" required value={dia} onChange={e => setDia(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary">
               {DIAS_SEMANA.map(d => <option key={d} value={d}>{d}</option>)}
             </select>
@@ -666,7 +770,7 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Jornada</label>
-            <select required value={jornada} onChange={e => { setJornada(e.target.value); setIdCurso('') }}
+            <select aria-label="Jornada" required value={jornada} onChange={e => { setJornada(e.target.value); setIdCurso('') }}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary">
               <option value="">Seleccionar jornada...</option>
               {jornadas.map(j => <option key={j} value={j}>{j}</option>)}
@@ -675,7 +779,7 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Curso</label>
-            <select required value={idCurso} onChange={e => setIdCurso(e.target.value)}
+            <select aria-label="Curso" required value={idCurso} onChange={e => setIdCurso(e.target.value)}
               disabled={!jornada}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50">
               <option value="">{jornada ? 'Seleccionar curso...' : 'Primero selecciona una jornada'}</option>
@@ -687,7 +791,7 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Materia</label>
-            <select required value={idMateria} onChange={e => setIdMateria(e.target.value)}
+            <select aria-label="Materia" required value={idMateria} onChange={e => setIdMateria(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary">
               <option value="">Seleccionar materia</option>
               {materias.map(m => (
@@ -698,22 +802,21 @@ function HorarioModal({ mode, horario, cursos, materias, profesores, saving, onC
 
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Salón</label>
-            <input type="text" required placeholder="Ej: 201, Lab. Informática" value={salon} onChange={e => setSalon(e.target.value)}
+            <input type="text" required aria-label="Salón" maxLength={MAX_SALON} placeholder="Ej: 201, Lab. Informática" value={salon}
+              onChange={e => setSalon(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_SALON)))}
               className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
           </div>
 
-          {mode === 'create' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Profesor (opcional)</label>
-              <select value={idProfesor} onChange={e => setIdProfesor(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary">
-                <option value="">Sin asignar</option>
-                {profesores.map(p => (
-                  <option key={p.idProfesor} value={String(p.idProfesor)}>{p.nombre}</option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Profesor</label>
+            <select aria-label="Profesor" value={idProfesor} onChange={e => setIdProfesor(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary">
+              <option value="">Sin asignar</option>
+              {profesores.map(p => (
+                <option key={p.idProfesor} value={String(p.idProfesor)}>{p.nombre}</option>
+              ))}
+            </select>
+          </div>
 
           {mode === 'edit' && (
             <label className="flex items-center gap-3 cursor-pointer">
@@ -886,8 +989,14 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
       setFormError('Nombre, grado y jornada son requeridos.')
       return
     }
+    const cursoInvalido =
+      validarTextoCorto(nombreCurso.trim(), 'El nombre del curso', { max: MAX_CURSO }) ??
+      validarTextoCorto(grado.trim(), 'El grado', { max: MAX_CURSO })
+    if (cursoInvalido) { setFormError(cursoInvalido); return }
+    if (!/^20[2-9]\d$/.test(ano)) { setFormError('El año debe estar entre 2020 y 2099.'); return }
     const payload = { nombreCurso: nombreCurso.trim(), grado: grado.trim(), jornada, ano: Number(ano), activo }
-    mode === 'create' ? onCreate(payload) : onUpdate(curso!.idCurso, payload)
+    if (mode === 'create') onCreate(payload)
+    else onUpdate(curso!.idCurso, payload)
   }
 
   const SEL = 'w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary'
@@ -904,8 +1013,10 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre del curso</label>
         <input
           required
+          aria-label="Nombre del curso"
+          maxLength={MAX_CURSO}
           value={nombreCurso}
-          onChange={e => setNombreCurso(e.target.value)}
+          onChange={e => setNombreCurso(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_CURSO)))}
           placeholder="Ej: 10A"
           className={SEL}
         />
@@ -916,15 +1027,17 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Grado</label>
           <input
             required
+            aria-label="Grado"
+            maxLength={MAX_CURSO}
             value={grado}
-            onChange={e => setGrado(e.target.value)}
+            onChange={e => setGrado(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v, MAX_CURSO)))}
             placeholder="Ej: Décimo"
             className={SEL}
           />
         </div>
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Jornada</label>
-          <select required value={jornada} onChange={e => setJornada(e.target.value)} className={SEL}>
+          <select aria-label="Jornada" required value={jornada} onChange={e => setJornada(e.target.value)} className={SEL}>
             <option value="">Seleccionar...</option>
             {JORNADAS.map(j => <option key={j} value={j}>{j}</option>)}
           </select>
@@ -936,11 +1049,13 @@ function CursoForm({ mode, curso, saving, onClose, onCreate, onUpdate }: CursoFo
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Año</label>
           <input
             required
-            type="number"
-            min="2020"
-            max="2099"
+            type="text"
+            inputMode="numeric"
+            aria-label="Año"
+            maxLength={4}
+            placeholder="Ej: 2026"
             value={ano}
-            onChange={e => setAno(e.target.value)}
+            onChange={e => setAno(aplicarFiltro(e.currentTarget, limpiarAnio))}
             className={SEL}
           />
         </div>
@@ -1159,11 +1274,16 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
   const [nombre, setNombre] = useState(materia?.nombreMateria ?? '')
   const [codigo, setCodigo] = useState(materia?.codigoMateria ?? '')
   const [activa, setActiva] = useState(materia?.activa ?? true)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido = validarTextoCorto(nombre.trim(), 'El nombre') ?? validarCodigo(codigo.trim())
+    setFormError(invalido)
+    if (invalido) return
     const payload = { nombreMateria: nombre.trim(), codigoMateria: codigo.trim(), activa }
-    mode === 'create' ? onCreate(payload) : onUpdate(materia!.idMateria, payload)
+    if (mode === 'create') onCreate(payload)
+    else onUpdate(materia!.idMateria, payload)
   }
 
   return (
@@ -1175,11 +1295,13 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre</label>
-        <input required value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Matemáticas" className={SEL} />
+        <input required aria-label="Nombre de la materia" maxLength={LIMITES.textoCorto} value={nombre}
+          onChange={e => setNombre(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))} placeholder="Ej: Matemáticas" className={SEL} />
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Código</label>
-        <input required value={codigo} onChange={e => setCodigo(e.target.value)} placeholder="Ej: MAT-01" className={SEL} />
+        <input required aria-label="Código de la materia" maxLength={LIMITES.codigo} value={codigo}
+          onChange={e => setCodigo(aplicarFiltro(e.currentTarget, limpiarCodigo))} placeholder="Ej: MAT-01" className={SEL} />
       </div>
       <label className="flex items-center gap-3 cursor-pointer">
         <div className="relative">
@@ -1189,6 +1311,7 @@ function MateriaForm({ mode, materia, saving, onClose, onCreate, onUpdate }: {
         </div>
         <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{activa ? 'Activa' : 'Inactiva'}</span>
       </label>
+      {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
       <div className="flex justify-end gap-3 pt-2">
         <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">Cancelar</button>
         <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors">{saving ? 'Guardando...' : mode === 'create' ? 'Crear' : 'Guardar'}</button>
@@ -1208,11 +1331,16 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
   const SEL = 'w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary'
   const [nombre, setNombre] = useState(especializacion?.nombreEspecializacion ?? '')
   const [activo, setActivo] = useState(especializacion?.activo ?? true)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido = validarTextoCorto(nombre.trim(), 'El nombre')
+    setFormError(invalido)
+    if (invalido) return
     const payload = { nombreEspecializacion: nombre.trim(), activo }
-    mode === 'create' ? onCreate(payload) : onUpdate(especializacion!.idEspecializacion, payload)
+    if (mode === 'create') onCreate(payload)
+    else onUpdate(especializacion!.idEspecializacion, payload)
   }
 
   return (
@@ -1224,7 +1352,8 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
       </div>
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Nombre</label>
-        <input required value={nombre} onChange={e => setNombre(e.target.value)} placeholder="Ej: Matemáticas y Física" className={SEL} />
+        <input required aria-label="Nombre de la especialización" maxLength={LIMITES.textoCorto} value={nombre}
+          onChange={e => setNombre(aplicarFiltro(e.currentTarget, v => limpiarTextoCorto(v)))} placeholder="Ej: Matemáticas y Física" className={SEL} />
       </div>
       <label className="flex items-center gap-3 cursor-pointer">
         <div className="relative">
@@ -1234,6 +1363,7 @@ function EspecializacionForm({ mode, especializacion, saving, onClose, onCreate,
         </div>
         <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{activo ? 'Activo' : 'Inactivo'}</span>
       </label>
+      {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
       <div className="flex justify-end gap-3 pt-2">
         <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">Cancelar</button>
         <button type="submit" disabled={saving} className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-50 text-white text-sm font-semibold transition-colors">{saving ? 'Guardando...' : mode === 'create' ? 'Crear' : 'Guardar'}</button>
@@ -1352,7 +1482,7 @@ function AsignacionForm({ mode, asignacion, profesores, cursos, materias, saving
   const [idProfesor, setIdProfesor] = useState(String(asignacion?.idProfesor ?? ''))
   const [idCurso, setIdCurso] = useState(String(asignacion?.idCurso ?? ''))
   const [idMateria, setIdMateria] = useState(String(asignacion?.idMateria ?? ''))
-  const [fechaAsignacion, setFechaAsignacion] = useState(asignacion?.fechaAsignacion?.slice(0, 10) ?? new Date().toISOString().slice(0, 10))
+  const [fechaAsignacion, setFechaAsignacion] = useState(asignacion?.fechaAsignacion?.slice(0, 10) ?? hoyColegio())
   const [fechaFinalizacion, setFechaFinalizacion] = useState(asignacion?.fechaFinalizacion ?? '')
   const [activo, setActivo] = useState(asignacion?.activo ?? true)
   const [error, setError] = useState<string | null>(null)
@@ -1371,7 +1501,8 @@ function AsignacionForm({ mode, asignacion, profesores, cursos, materias, saving
       fechaFinalizacion: fechaFinalizacion || null,
       activo
     }
-    mode === 'create' ? onCreate(payload) : onUpdate(asignacion!.idAsignacion, payload)
+    if (mode === 'create') onCreate(payload)
+    else onUpdate(asignacion!.idAsignacion, payload)
   }
 
   return (
@@ -1384,7 +1515,7 @@ function AsignacionForm({ mode, asignacion, profesores, cursos, materias, saving
 
       <div>
         <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Profesor</label>
-        <select required value={idProfesor} onChange={e => setIdProfesor(e.target.value)} className={SEL}>
+        <select aria-label="Profesor" required value={idProfesor} onChange={e => setIdProfesor(e.target.value)} className={SEL}>
           <option value="">Seleccionar profesor...</option>
           {profesores.map(p => <option key={p.idProfesor} value={p.idProfesor}>{p.nombre}</option>)}
         </select>
@@ -1393,14 +1524,14 @@ function AsignacionForm({ mode, asignacion, profesores, cursos, materias, saving
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Curso</label>
-          <select required value={idCurso} onChange={e => setIdCurso(e.target.value)} className={SEL}>
+          <select aria-label="Curso" required value={idCurso} onChange={e => setIdCurso(e.target.value)} className={SEL}>
             <option value="">Seleccionar curso...</option>
             {cursos.map(c => <option key={c.idCurso} value={c.idCurso}>{c.nombreCurso} — {c.grado}</option>)}
           </select>
         </div>
         <div>
           <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Materia</label>
-          <select required value={idMateria} onChange={e => setIdMateria(e.target.value)} className={SEL}>
+          <select aria-label="Materia" required value={idMateria} onChange={e => setIdMateria(e.target.value)} className={SEL}>
             <option value="">Seleccionar materia...</option>
             {materias.map(m => <option key={m.idMateria} value={m.idMateria}>{m.nombreMateria}</option>)}
           </select>

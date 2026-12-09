@@ -2,14 +2,26 @@
 
 import { useState, useMemo } from 'react'
 import { useNovedades } from '@/hooks/useNovedades'
+import { type NovedadesBootstrap } from '@/services/novedades/novedadesActions'
 import { ESTADOS_NOVEDAD, type Novedad, type CursoOpt, type EstudianteOpt } from '@/services/novedades/novedadesService'
 import { type Role } from '@/lib/utils/permissions'
 import { can } from '@/lib/utils/permissions'
+import Pagination from '@/components/ui/Pagination'
+import { usePagination } from '@/hooks/usePagination'
+import ErrorCarga from '@/components/ui/ErrorCarga'
+import { porTexto } from '@/lib/utils/orden'
+import { LIMITES, aplicarFiltro, limpiarBusqueda, limpiarTexto, validarTexto } from '@/lib/utils/validacion'
 
+// El backend usa Bajo/Medio/Alto/Crítico; se mapean también las variantes
+// Alta/Media/Baja por compatibilidad.
 const GRAVEDAD_COLOR: Record<string, string> = {
-  Alta:   'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
-  Media:  'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300',
-  Baja:   'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300',
+  Alto:      'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
+  Alta:      'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
+  'Crítico': 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300',
+  Medio:     'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300',
+  Media:     'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300',
+  Bajo:      'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300',
+  Baja:      'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300',
 }
 
 const ESTADO_COLOR: Record<string, string> = {
@@ -17,22 +29,24 @@ const ESTADO_COLOR: Record<string, string> = {
   Completado:  'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300',
 }
 
-interface Props { role: Role; registradoPor: number }
+interface Props { role: Role; registradoPor: number; initialData?: NovedadesBootstrap }
 
-export default function NovedadesClient({ role, registradoPor }: Props) {
+export default function NovedadesClient({ role, registradoPor, initialData }: Props) {
   const {
     novedades, tiposNovedad, cursos, estudiantes,
-    loading, saving, error,
+    loading, saving, error, reintentar,
     filterEstado, filterTipo, searchQuery,
     setFilterEstado, setFilterTipo, setSearchQuery,
     modalMode, selected,
     openCreate, openEdit, closeModal,
     handleCreate, handleUpdate, handleDelete,
-  } = useNovedades(registradoPor)
+  } = useNovedades(registradoPor, initialData)
 
   const canCreate = can(role, 'create', 'novedades')
   const canUpdate = can(role, 'update', 'novedades')
   const canDelete = can(role, 'delete', 'novedades')
+
+  const { page, setPage, totalPages, pageItems, total, from, to } = usePagination(novedades)
 
   return (
     <div className="space-y-6">
@@ -59,11 +73,13 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
         <input
           type="text"
           placeholder="Buscar estudiante o descripción..."
+          aria-label="Buscar novedades"
+          maxLength={LIMITES.busqueda}
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          onChange={e => setSearchQuery(aplicarFiltro(e.currentTarget, limpiarBusqueda))}
           className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
-        <select
+        <select aria-label="Estado"
           value={filterEstado}
           onChange={e => setFilterEstado(e.target.value)}
           className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -71,7 +87,7 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
           <option value="">Todos los estados</option>
           {ESTADOS_NOVEDAD.map(e => <option key={e} value={e}>{e}</option>)}
         </select>
-        <select
+        <select aria-label="Tipo"
           value={filterTipo}
           onChange={e => setFilterTipo(e.target.value)}
           className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-slate-800 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-primary"
@@ -83,14 +99,10 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
         </select>
       </div>
 
-      {error && (
-        <div className="px-4 py-3 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 text-sm">
-          {error}
-        </div>
-      )}
+      {error && <ErrorCarga mensaje={error} onReintentar={reintentar} />}
 
       {/* Tabla */}
-      {loading ? (
+      {error ? null : loading ? (
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="h-14 rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse" />
@@ -101,6 +113,7 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
           No hay novedades registradas.
         </div>
       ) : (
+        <>
         <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5">
           <table className="w-full text-sm">
             <thead>
@@ -115,7 +128,7 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
               </tr>
             </thead>
             <tbody>
-              {novedades.map(n => (
+              {pageItems.map(n => (
                 <tr
                   key={n.idNovedad}
                   className="border-b border-slate-100 dark:border-white/5 hover:bg-slate-50 dark:hover:bg-white/5 transition-colors"
@@ -168,6 +181,16 @@ export default function NovedadesClient({ role, registradoPor }: Props) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          from={from}
+          to={to}
+          onPageChange={setPage}
+          itemLabel="novedades"
+        />
+        </>
       )}
 
       {/* Modal */}
@@ -211,15 +234,16 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
   const [estado, setEstado] = useState(novedad?.estado ?? 'Pendiente')
   const [accionTomada, setAccionTomada] = useState(novedad?.accionTomada ?? '')
   const [fechaResolucion, setFechaResolucion] = useState(novedad?.fechaResolucion?.slice(0, 10) ?? '')
+  const [formError, setFormError] = useState<string | null>(null)
 
   // Cascade: Jornada → Grado → Curso → Estudiante
   const [jornada, setJornada] = useState('')
   const [grado, setGrado] = useState('')
   const [idCurso, setIdCurso] = useState('')
 
-  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(), [cursos])
+  const jornadas = useMemo(() => [...new Set(cursos.map(c => c.jornada))].sort(porTexto), [cursos])
   const grados = useMemo(
-    () => jornada ? [...new Set(cursos.filter(c => c.jornada === jornada).map(c => c.grado))].sort() : [],
+    () => jornada ? [...new Set(cursos.filter(c => c.jornada === jornada).map(c => c.grado))].sort(porTexto) : [],
     [jornada, cursos]
   )
   const cursosDelGrado = useMemo(
@@ -242,10 +266,15 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const invalido =
+      validarTexto(descripcion, 'La descripción', { obligatorio: true }) ??
+      (estado === 'Completado' ? validarTexto(accionTomada, 'La acción tomada', { obligatorio: true }) : null)
+    setFormError(invalido)
+    if (invalido) return
     if (mode === 'create') {
       onCreate({ descripcion, idEstudiante: Number(idEstudiante), idTipoNovedad: Number(idTipoNovedad) })
     } else if (novedad) {
-      onUpdate(novedad.idNovedad, {
+      void onUpdate(novedad.idNovedad, {
         descripcion,
         idTipoNovedad: Number(idTipoNovedad),
         estado,
@@ -272,7 +301,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Jornada</label>
-                  <select
+                  <select aria-label="Jornada"
                     required
                     value={jornada}
                     onChange={e => handleJornadaChange(e.target.value)}
@@ -284,7 +313,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Grado</label>
-                  <select
+                  <select aria-label="Grado"
                     required
                     disabled={!jornada}
                     value={grado}
@@ -300,7 +329,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
               {/* Curso */}
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Curso</label>
-                <select
+                <select aria-label="Curso"
                   required
                   disabled={!grado}
                   value={idCurso}
@@ -317,7 +346,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
               {/* Estudiante */}
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Estudiante</label>
-                <select
+                <select aria-label="Estudiante"
                   required
                   disabled={!idCurso}
                   value={idEstudiante}
@@ -338,7 +367,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
           {/* Tipo */}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Tipo de novedad</label>
-            <select
+            <select aria-label="Tipo de novedad"
               required
               value={idTipoNovedad}
               onChange={e => setIdTipoNovedad(e.target.value)}
@@ -357,8 +386,10 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
             <textarea
               required
               rows={3}
+              aria-label="Descripción"
+              maxLength={LIMITES.texto}
               value={descripcion}
-              onChange={e => setDescripcion(e.target.value)}
+              onChange={e => setDescripcion(aplicarFiltro(e.currentTarget, limpiarTexto))}
               className={`${SEL_CLASS} resize-none`}
             />
           </div>
@@ -366,7 +397,7 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
           {/* Estado */}
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Estado</label>
-            <select
+            <select aria-label="Estado"
               value={estado}
               onChange={e => handleEstadoChange(e.target.value)}
               className={SEL_CLASS}
@@ -383,8 +414,10 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
                 <textarea
                   required
                   rows={2}
+                  aria-label="Acción tomada"
+                  maxLength={LIMITES.texto}
                   value={accionTomada}
-                  onChange={e => setAccionTomada(e.target.value)}
+                  onChange={e => setAccionTomada(aplicarFiltro(e.currentTarget, limpiarTexto))}
                   className={`${SEL_CLASS} resize-none`}
                 />
               </div>
@@ -400,6 +433,8 @@ function NovedadModal({ mode, novedad, tiposNovedad, cursos, estudiantes, saving
               </div>
             </>
           )}
+
+          {formError && <p role="alert" className="text-xs text-red-500 dark:text-red-400">{formError}</p>}
 
           <div className="flex justify-end gap-3 pt-2">
             <button

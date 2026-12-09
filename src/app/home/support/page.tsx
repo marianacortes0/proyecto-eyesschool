@@ -6,6 +6,15 @@ import { useRouter } from "next/navigation";
 
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
+import { TIPOS_AYUDA, validarSolicitudSoporte } from "@/lib/utils/soporte";
+import {
+  LIMITES,
+  aplicarFiltro,
+  limpiarCorreo,
+  limpiarDocumento,
+  limpiarNombre,
+  limpiarTexto,
+} from "@/lib/utils/validacion";
 
 export default function SupportPage() {
   const router = useRouter();
@@ -36,15 +45,9 @@ export default function SupportPage() {
   }, [showPhone, showEmail]);
 
   const handleSendEmail = async () => {
-    if (
-      !form.name ||
-      !form.lastName ||
-      !form.id ||
-      !form.email ||
-      !form.type ||
-      !form.message
-    ) {
-      alert("Todos los campos son obligatorios");
+    const invalido = validarSolicitudSoporte(form);
+    if (invalido) {
+      alert(invalido);
       return;
     }
 
@@ -75,7 +78,7 @@ export default function SupportPage() {
       } else {
         alert("Error al enviar correo ❌");
       }
-    } catch (error) {
+    } catch {
       alert("Error de conexión ❌");
     } finally {
       setLoading(false);
@@ -84,7 +87,7 @@ export default function SupportPage() {
 
   const handleChat = () => {
     alert("Tienes que iniciar sesión para esta acción");
-    router.push("/login");
+    router.push("/?login=1");
   };
 
   return (
@@ -139,9 +142,16 @@ export default function SupportPage() {
 
             <h3 className="text-xl font-semibold mb-2">Enviar correo</h3>
 
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
               Escríbenos y te responderemos lo más pronto posible.
             </p>
+
+            <a
+              href="mailto:eyesschool.soporte@gmail.com"
+              className="block mb-6 text-sm font-medium text-green-600 dark:text-green-400 hover:underline break-all"
+            >
+              eyesschool.soporte@gmail.com
+            </a>
 
             <button
               onClick={() => setShowEmail(true)}
@@ -184,9 +194,16 @@ export default function SupportPage() {
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
           <div className="relative bg-white dark:bg-[#141414] text-gray-800 dark:text-white p-8 rounded-2xl shadow-xl text-center max-w-sm w-full">
             <h2 className="text-2xl font-bold mb-4">Llámanos</h2>
-            <p className="text-lg font-semibold mb-2">321 4142140</p>
+            <a
+              href="https://wa.me/573011836458"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block text-lg font-semibold mb-2 text-green-600 dark:text-green-400 hover:underline"
+            >
+              +57 301 183 6458
+            </a>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-              Atención a nivel nacional
+              Escríbenos por WhatsApp · Atención a nivel nacional
             </p>
             <button
               onClick={() => setShowPhone(false)}
@@ -205,30 +222,31 @@ export default function SupportPage() {
           <div className="relative bg-white dark:bg-[#141414] text-gray-800 dark:text-white p-8 rounded-2xl shadow-xl w-full max-w-md">
             <h2 className="text-2xl font-bold mb-6">Enviar solicitud</h2>
 
-            <input type="text" placeholder="Nombre" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input type="text" placeholder="Nombre" aria-label="Nombre" maxLength={LIMITES.nombre} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, name: aplicarFiltro(e.currentTarget, limpiarNombre) })} />
 
-            <input type="text" placeholder="Apellidos" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, lastName: e.target.value })} />
+            <input type="text" placeholder="Apellidos" aria-label="Apellidos" maxLength={LIMITES.nombre} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, lastName: aplicarFiltro(e.currentTarget, limpiarNombre) })} />
 
-            <input type="text" placeholder="Cédula" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, id: e.target.value })} />
+            <input type="text" inputMode="numeric" placeholder="Cédula" aria-label="Cédula" maxLength={10} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, id: aplicarFiltro(e.currentTarget, (v) => limpiarDocumento(v, "CC")) })} />
 
-            <input type="email" placeholder="Correo" className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
-              onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <input type="email" placeholder="Correo" aria-label="Correo" autoComplete="email" maxLength={LIMITES.correo} className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
+              onChange={(e) => setForm({ ...form, email: aplicarFiltro(e.currentTarget, limpiarCorreo) })} />
 
-            <select className="w-full mb-3 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:text-white dark:border-gray-700"
+            <select className="w-full mb-3 p-2 rounded border bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white dark:border-gray-700"
               onChange={(e) => setForm({ ...form, type: e.target.value })}>
-              <option value="">Tipo de ayuda</option>
-              <option>Problemas técnicos de la página</option>
-              <option>Asesoría para convenio</option>
-              <option>Problemas al ingresar a su cuenta</option>
-              <option>Otro</option>
+              <option value="" className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">Tipo de ayuda</option>
+              {TIPOS_AYUDA.map((t) => (
+                <option key={t} className="bg-white text-gray-800 dark:bg-[#1f1f1f] dark:text-white">{t}</option>
+              ))}
             </select>
 
             <textarea placeholder="Mensaje" className="w-full mb-4 p-2 rounded border bg-white dark:bg-[#1f1f1f] dark:border-gray-700"
               rows={4}
-              onChange={(e) => setForm({ ...form, message: e.target.value })} />
+              aria-label="Mensaje"
+              maxLength={LIMITES.texto}
+              onChange={(e) => setForm({ ...form, message: aplicarFiltro(e.currentTarget, limpiarTexto) })} />
 
             <div className="flex gap-3">
               <button onClick={handleSendEmail} disabled={loading}

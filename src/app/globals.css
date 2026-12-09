@@ -19,8 +19,8 @@
 
   --radius-super: 2rem;
 
-  --font-headline: "Hanken Grotesk", sans-serif;
-  --font-body: "Inter", sans-serif;
+  --font-headline: var(--font-hanken), "Hanken Grotesk", sans-serif;
+  --font-body: var(--font-inter), "Inter", sans-serif;
 }
 
 
@@ -91,13 +91,42 @@ html.dark {
 
 html.dark {
   color-scheme: dark;
+
+  /* ===== Panel tokens en modo oscuro (Luminous Ed-Tech / Dark) ===== */
+  --color-surface: #131c2e;
+  --color-surface-bg: #0b1220;
+  --color-on-surface: #e7edf5;
+  --color-on-surface-variant: #94a3b8;
+  --color-glass-stroke: rgba(255, 255, 255, 0.08);
+  --color-primary-container: #241844;
+}
+
+.dark .minimal-card {
+  background: #131c2e;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.dark .minimal-card:hover {
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* Controles nativos en oscuro: el desplegable de <select> y las opciones
+   se renderizan oscuros (antes salían en blanco aunque la caja fuera oscura). */
+.dark select,
+.dark input,
+.dark textarea {
+  color-scheme: dark;
+}
+.dark select option,
+.dark select optgroup {
+  background-color: #131c2e;
+  color: #e7edf5;
 }
 
 
 body {
   color: var(--foreground);
   background-color: var(--background);
-  font-family: 'Poppins', sans-serif;
+  font-family: var(--font-poppins), 'Poppins', sans-serif;
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
@@ -134,7 +163,7 @@ body {
 
 /* ===== Panel nuevo: utilidades de diseño ===== */
 .material-symbols-outlined {
-  font-family: "Material Symbols Outlined";
+  font-family: "Material Symbols Outlined", sans-serif;
   font-weight: normal;
   font-style: normal;
   line-height: 1;
